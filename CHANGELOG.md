@@ -8,6 +8,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ## [Unreleased]
 
+### Added
+
+- File → Export as Potku Project writes the project as a Potku project (request) into a `.tar.gz` or `.zip` archive:
+  samples, measurements with copies of their data, selections as polygons, settings, efficiencies, a linearized angle
+  calibration and the parameters of the first depth profile, with an automatic maximum depth and normalization interval
+  as calculated, for depth profiles with Potku's `tofe_list` and `erd_depth`. What they cannot do as JaRA does, e.g.
+  reference selections and non-carbon timing foils, is listed after the export. See docs/potku-export.md.
+- Potku projects (`.request`) can be opened as new projects with File → Open Project, or imported into the open
+  project with Import...: samples, measurements referring to the data files in the Potku project, selections, the
+  settings of Potku's `tof.in` including efficiencies and the angle calibration, and a depth profile with Potku's depth
+  profile settings and selections. See docs/potku-import.md.
+
 ## [0.2.2] - 2026-11-25
 
 ### Added

@@ -128,7 +128,7 @@ bool ArchiveWriter::writeRaw(const QByteArray &data) {
 bool ArchiveWriter::writeTarHeader(const QByteArray &name, quint64 size, const QDateTime &modified, char type) {
     char header[TarBlock] = {};
     memcpy(header, name.constData(), static_cast<size_t>(std::min<qsizetype>(name.size(), 100)));
-    setOctal(header + 100, 8, 0644); // Mode
+    setOctal(header + 100, 8, type == '5' ? 0755 : 0644); // Mode, directories can be entered
     setOctal(header + 108, 8, 0); // Owner
     setOctal(header + 116, 8, 0); // Group
     setOctal(header + 124, 12, size);
@@ -151,7 +151,7 @@ bool ArchiveWriter::writeTarHeader(const QByteArray &name, quint64 size, const Q
     return writeRaw(out);
 }
 
-bool ArchiveWriter::beginEntry(const QString &archivePath, quint64 size, const QDateTime &modified) {
+bool ArchiveWriter::beginEntry(const QString &archivePath, quint64 size, const QDateTime &modified, char tarType) {
     const QByteArray name = archivePath.toUtf8();
     m_entrySize = 0;
     if(m_format == Format::TarGz) {
@@ -174,7 +174,7 @@ bool ArchiveWriter::beginEntry(const QString &archivePath, quint64 size, const Q
             }
             m_entrySize = 0; // Of the entry itself from here on
         }
-        return writeTarHeader(name.left(100), size, modified);
+        return writeTarHeader(name.left(100), size, modified, tarType);
     }
     if(size > MaxZipSize) {
         return fail(QString("%1 is too large for a zip archive, use .tar.gz instead.").arg(archivePath));
@@ -280,6 +280,12 @@ bool ArchiveWriter::addFile(const QString &archivePath, const QString &sourcePat
 bool ArchiveWriter::addData(const QString &archivePath, const QByteArray &data, const QDateTime &modified) {
     return beginEntry(archivePath, static_cast<quint64>(data.size()), modified) && writeEntryData(data.constData(), data.size())
            && endEntry();
+}
+
+bool ArchiveWriter::addDirectory(const QString &archivePath, const QDateTime &modified) {
+    // Zip marks directories by the trailing slash, tar by the type
+    const QString path = archivePath.endsWith('/') ? archivePath : archivePath + '/';
+    return beginEntry(path, 0, modified, '5') && endEntry();
 }
 
 bool ArchiveWriter::close() {

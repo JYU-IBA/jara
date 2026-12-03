@@ -25,6 +25,8 @@
 #include "histogramwidget.h"
 #include "imageview.h"
 #include "measurementview.h"
+#include "potkuexport.h"
+#include "potkuimport.h"
 #include "preferencesdialog.h"
 #include "projectpanel.h"
 #include "settingsview.h"
@@ -58,6 +60,8 @@ extern "C" {
 
 namespace {
 const QString ProjectFileFilter = QStringLiteral("JaRA projects (*.json);;All files (*)");
+// Also Potku requests, opened as new projects
+const QString OpenFileFilter = QStringLiteral("JaRA projects (*.json);;Potku requests (*.request);;All files (*)");
 const QString RecentFilesKey = QStringLiteral("recentFiles");
 constexpr int MaxRecentFiles = 10;
 
@@ -296,6 +300,10 @@ void MainWindow::createActions() {
     m_exportArchiveAction->setToolTip("The project with copies of its measurements and files, to continue elsewhere");
     connect(m_exportArchiveAction, &QAction::triggered, this, &MainWindow::exportArchive);
 
+    m_exportPotkuAction = new QAction("Export as &Potku Project...", this);
+    m_exportPotkuAction->setToolTip("The project as a Potku project with copies of its measurements and their selections");
+    connect(m_exportPotkuAction, &QAction::triggered, this, &MainWindow::exportPotku);
+
     m_convertCoincidencesAction = new QAction("Import &Event Data...", this);
     m_convertCoincidencesAction->setToolTip("Find coincidences in list-mode files (*.evnt) and add them as measurements");
     connect(m_convertCoincidencesAction, &QAction::triggered, m_projectPanel, &ProjectPanel::convertCoincidenceFiles);
@@ -386,6 +394,7 @@ void MainWindow::createMenus(QMenuBar *menuBar) {
     fileMenu->addAction(m_saveAction);
     fileMenu->addAction(m_saveAsAction);
     fileMenu->addAction(m_exportArchiveAction);
+    fileMenu->addAction(m_exportPotkuAction);
     fileMenu->addAction(m_convertCoincidencesAction);
     fileMenu->addAction(m_newTabAction);
     fileMenu->addAction(m_closeTabAction);
@@ -462,6 +471,7 @@ void MainWindow::updateWindowState() {
     m_saveAction->setEnabled(open);
     m_saveAsAction->setEnabled(open);
     m_exportArchiveAction->setEnabled(open);
+    m_exportPotkuAction->setEnabled(open);
     m_convertCoincidencesAction->setEnabled(open);
     m_closeAction->setEnabled(open);
     m_addSampleAction->setEnabled(open);
@@ -519,7 +529,7 @@ void MainWindow::openProject() {
     if(!maybeSave()) {
         return;
     }
-    const QString fileName = QFileDialog::getOpenFileName(this, "Open Project", projectDirectory(), ProjectFileFilter);
+    const QString fileName = QFileDialog::getOpenFileName(this, "Open Project", projectDirectory(), OpenFileFilter);
     if(fileName.isEmpty()) {
         return;
     }
@@ -528,6 +538,10 @@ void MainWindow::openProject() {
 
 void MainWindow::openProjectFile(const QString &fileName) {
     QString errorMessage;
+    if(isPotkuRequest(fileName)) {
+        openPotkuRequest(fileName);
+        return;
+    }
     auto project = Project::load(fileName, errorMessage);
     if(!project) {
         QMessageBox::critical(this, "JaRA", QString("Could not open project %1:\n%2").arg(fileName, errorMessage));
@@ -543,6 +557,22 @@ void MainWindow::openProjectFile(const QString &fileName) {
     if(!problems.isEmpty()) {
         showFileProblems(problems);
     }
+}
+
+void MainWindow::openPotkuRequest(const QString &fileName) {
+    QStringList warnings;
+    QString errorMessage;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    auto project = importPotkuRequest(fileName, warnings, errorMessage);
+    QApplication::restoreOverrideCursor();
+    if(!project) {
+        QMessageBox::critical(this, "JaRA", QString("Could not open the Potku project %1:\n%2").arg(fileName, errorMessage));
+        return;
+    }
+    // A new project, saved where the user chooses. Its measurements stay in the Potku project.
+    setProject(std::move(project));
+    statusBar()->showMessage(QString("Opened Potku project %1, not saved yet").arg(fileName), 5000);
+    showPotkuImportWarnings(this, fileName, warnings);
 }
 
 void MainWindow::showFileProblems(const QList<Project::FileProblem> &problems) {
@@ -637,20 +667,9 @@ void MainWindow::exportArchive() {
                                QMessageBox::Yes | QMessageBox::Cancel, QMessageBox::Cancel) != QMessageBox::Yes) {
         return;
     }
-    const QFileInfo projectFile(m_project->fileName());
-    const QString suggested = m_project->fileName().isEmpty()
-                                      ? QStringLiteral("project.tar.gz")
-                                      : projectFile.absoluteDir().filePath(projectFile.completeBaseName() + ".tar.gz");
-    const QString zipFilter = QStringLiteral("Zip archives (*.zip)");
-    QString filter;
-    QString fileName = QFileDialog::getSaveFileName(this, "Export Archive", suggested,
-                                                    "Compressed tar archives (*.tar.gz);;" + zipFilter, &filter);
+    const QString fileName = archiveFileName("Export Archive", QString());
     if(fileName.isEmpty()) {
         return;
-    }
-    if(!fileName.endsWith(".zip", Qt::CaseInsensitive) && !fileName.endsWith(".tar.gz", Qt::CaseInsensitive)
-       && !fileName.endsWith(".tgz", Qt::CaseInsensitive)) {
-        fileName += filter == zipFilter ? ".zip" : ".tar.gz";
     }
     QString errorMessage;
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -659,6 +678,50 @@ void MainWindow::exportArchive() {
     if(!exported) {
         QMessageBox::critical(this, "Export Archive", QString("Could not export the archive:\n%1").arg(errorMessage));
         return;
+    }
+    statusBar()->showMessage(QString("Exported %1").arg(fileName), 5000);
+}
+
+QString MainWindow::archiveFileName(const QString &title, const QString &nameSuffix) {
+    const QFileInfo projectFile(m_project->fileName());
+    const QString suggested = m_project->fileName().isEmpty()
+                                      ? "project" + nameSuffix + ".tar.gz"
+                                      : projectFile.absoluteDir().filePath(projectFile.completeBaseName() + nameSuffix + ".tar.gz");
+    const QString zipFilter = QStringLiteral("Zip archives (*.zip)");
+    QString filter;
+    QString fileName = QFileDialog::getSaveFileName(this, title, suggested,
+                                                    "Compressed tar archives (*.tar.gz);;" + zipFilter, &filter);
+    if(!fileName.isEmpty() && !fileName.endsWith(".zip", Qt::CaseInsensitive)
+       && !fileName.endsWith(".tar.gz", Qt::CaseInsensitive) && !fileName.endsWith(".tgz", Qt::CaseInsensitive)) {
+        fileName += filter == zipFilter ? ".zip" : ".tar.gz";
+    }
+    return fileName;
+}
+
+void MainWindow::exportPotku() {
+    if(!m_project) {
+        return;
+    }
+    const QString fileName = archiveFileName("Export as Potku Project", QStringLiteral("-potku"));
+    if(fileName.isEmpty()) {
+        return;
+    }
+    QStringList warnings;
+    QString errorMessage;
+    QApplication::setOverrideCursor(Qt::WaitCursor);
+    const bool exported = exportPotkuProject(*m_project, fileName, warnings, errorMessage);
+    QApplication::restoreOverrideCursor();
+    if(!exported) {
+        QMessageBox::critical(this, "Export as Potku Project",
+                              QString("Could not export the Potku project:\n%1").arg(errorMessage));
+        return;
+    }
+    if(!warnings.isEmpty()) {
+        QMessageBox box(QMessageBox::Information, "Export as Potku Project",
+                        QString("Exported %1. Some things could not be exported as they are.").arg(fileName),
+                        QMessageBox::Ok, this);
+        box.setDetailedText(warnings.join('\n'));
+        box.exec();
     }
     statusBar()->showMessage(QString("Exported %1").arg(fileName), 5000);
 }

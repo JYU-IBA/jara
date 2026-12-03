@@ -40,7 +40,7 @@ class MainWindow : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-    void openProjectFile(const QString &fileName);
+    void openProjectFile(const QString &fileName); // Also a Potku request, see potkuimport.h
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -51,6 +51,7 @@ private slots:
     bool saveProject();
     bool saveProjectAs();
     void exportArchive();
+    void exportPotku();
     void showFileProblems(const QList<Project::FileProblem> &problems); // Of a project just opened
     void closeProject();
     void projectModified();
@@ -77,6 +78,10 @@ private slots:
     void clearRecentFiles();
 
 private:
+    void openPotkuRequest(const QString &fileName); // As a new, unsaved project
+    // Asks for a .tar.gz or .zip file, suggested next to the project file with the suffix after its name. Empty when
+    // cancelled.
+    QString archiveFileName(const QString &title, const QString &nameSuffix);
     void createActions();
     void createMenus(QMenuBar *menuBar); // Also for the tab windows, the actions are shared
     QWidget *createStartPage(); // Shown when no project is open
@@ -119,6 +124,7 @@ private:
     QAction *m_saveAction;
     QAction *m_saveAsAction;
     QAction *m_exportArchiveAction;
+    QAction *m_exportPotkuAction;
     QAction *m_convertCoincidencesAction;
     QAction *m_closeAction;
     QAction *m_closeTabAction;

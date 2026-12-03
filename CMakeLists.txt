@@ -106,6 +106,10 @@ add_executable(jara
         src/efficiencydialog.h
         src/archive.cpp
         src/archive.h
+        src/potkuexport.cpp
+        src/potkuexport.h
+        src/potkuimport.cpp
+        src/potkuimport.h
         src/attachedfiletable.cpp
         src/attachedfiletable.h
         src/coincidence.cpp

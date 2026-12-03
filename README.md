@@ -66,6 +66,8 @@ Windows and Linux.
 - [Depth profiles](docs/depth-profiles.md)
 - [Split analysis](docs/split-analysis.md)
 - [Reports](docs/reports.md)
+- [Exporting to Potku](docs/potku-export.md): the project as a Potku project
+- [Importing from Potku](docs/potku-import.md): opening or importing a Potku project
 
 ## License
 

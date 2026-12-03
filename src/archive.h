@@ -34,6 +34,7 @@ public:
     bool open();
     bool addFile(const QString &archivePath, const QString &sourcePath);
     bool addData(const QString &archivePath, const QByteArray &data, const QDateTime &modified);
+    bool addDirectory(const QString &archivePath, const QDateTime &modified); // Empty, a trailing slash is added
     bool close();
     const QString &errorString() const { return m_errorString; }
 
@@ -52,7 +53,7 @@ private:
         quint16 dosDate = 0;
     };
 
-    bool beginEntry(const QString &archivePath, quint64 size, const QDateTime &modified);
+    bool beginEntry(const QString &archivePath, quint64 size, const QDateTime &modified, char tarType = '0');
     bool writeEntryData(const char *data, qint64 size);
     bool endEntry();
     bool writeTarHeader(const QByteArray &name, quint64 size, const QDateTime &modified, char type = '0');

@@ -17,6 +17,7 @@
 #include "defaults.h"
 #include "elements.h"
 #include "imageview.h"
+#include "potkuimport.h"
 #include "projectimportdialog.h"
 #include "project.h"
 
@@ -313,7 +314,7 @@ QList<int> correspondingCutIds(const QList<int> &ids, const Measurement &source,
 
 
 const QString JsonMimeType = QStringLiteral("application/json");
-const QString SettingsFileFilter = QStringLiteral("JSON files (*.json);;All files (*)");
+const QString SettingsFileFilter = QStringLiteral("JSON files (*.json);;Potku requests (*.request);;All files (*)");
 
 QStringList localFiles(const QMimeData *mimeData, const QString &suffix) {
     QStringList files;
@@ -976,6 +977,20 @@ void ProjectPanel::importSettings() {
 }
 
 void ProjectPanel::importFile(const QString &fileName, int targetSample) {
+    if(isPotkuRequest(fileName)) {
+        QStringList warnings;
+        QString errorMessage;
+        QApplication::setOverrideCursor(Qt::WaitCursor);
+        std::unique_ptr<Project> source = importPotkuRequest(fileName, warnings, errorMessage);
+        QApplication::restoreOverrideCursor();
+        if(!source) {
+            QMessageBox::warning(this, "Import", QString("Could not import %1:\n%2").arg(fileName, errorMessage));
+            return;
+        }
+        showPotkuImportWarnings(this, fileName, warnings);
+        importProject(*source, fileName, targetSample);
+        return;
+    }
     QFile file(fileName);
     QByteArray data;
     if(file.open(QIODevice::ReadOnly)) {

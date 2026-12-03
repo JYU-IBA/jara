@@ -21,6 +21,10 @@ a log, and they are shown under it in the tree like the files of samples.
 - **File → New / Open / Save**. Recent projects are under File → Open Recent.
 - **File → Export Archive** writes the project and copies of its data files into a `.tar.gz` or `.zip`, so that it
   can be opened elsewhere.
+- **File → Export as Potku Project** writes the project as a Potku project with copies of its measurements and their
+  selections, see [Exporting to Potku](potku-export.md).
+- **File → Open Project** also opens a Potku project (its `.request` file) as a new project, and **Import...** imports
+  one into the open project, see [Importing from Potku](potku-import.md).
 - When a project is opened, the files it refers to are checked against the SHA-256 checksums stored when they were
   added. Missing and changed files are reported.
 
