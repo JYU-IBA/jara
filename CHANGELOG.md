@@ -19,6 +19,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   project with Import...: samples, measurements referring to the data files in the Potku project, selections, the
   settings of Potku's `tof.in` including efficiencies and the angle calibration, and a depth profile with Potku's depth
   profile settings and selections. See docs/potku-import.md.
+- Samples and measurements can be copied and pasted with Copy and Paste (Ctrl+C, Ctrl+V) in the project tree,
+  within a project or to another JaRA: a pasted sample becomes a new sample, a pasted measurement is added to the current
+  sample. Their analyses come along, and the settings they use unless the same settings are already in the project.
 
 ### Changed
 

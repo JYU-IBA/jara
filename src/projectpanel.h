@@ -82,8 +82,11 @@ public slots:
     void removeDetector();
     void addPhysics();
     void removePhysics();
-    void copySettings(); // The current experimental or detector settings
-    void pasteSettings();
+    // The current settings, sample or measurement (see sampleClipboardJson()), to be pasted in this or another project
+    void copy();
+    // Settings, or samples and measurements with the settings they use. A copied sample becomes a new sample, a copied
+    // measurement is added to the current sample, or to a new sample named after its own when no sample is current.
+    void paste();
     void exportSettings();
     void importSettings(); // Asks for a settings or project file
     void importFile(const QString &fileName, int targetSample = -1); // Settings or project file
@@ -169,6 +172,8 @@ private:
     void addSettingsCollection(const SettingsCollection &collection);
     SettingsCollection currentSettingsCollection() const;
     static SettingsCollection settingsInClipboard();
+    // The project of copied samples or measurements in the clipboard, nullptr when there are none
+    std::unique_ptr<Project> projectInClipboard(bool *copiedMeasurements = nullptr) const;
     QTreeWidgetItem *measurementItem(const Measurement *measurement) const;
     void sortSamples();
     // Adds measurements without updating the tree. A file already measured in the sample is not added again, the
@@ -176,6 +181,11 @@ private:
     const Measurement *addMeasurementsTo(Sample *sample, const QStringList &fileNames, DetectorSettings *detector = nullptr);
     void rebuildSampleItems(const void *select); // Sorts and rebuilds the sample items, selects the given sample or measurement
     void importProject(Project &source, const QString &fileName, int targetSample);
+    // The selected settings, samples and measurements of another project. With a target sample, the measurements are
+    // added to it, otherwise the samples are added. With reuseIdenticalSettings, settings that are the same as ones
+    // already in the project, also by name, are not added again but used.
+    void importItems(Project &source, const std::function<bool(const void *)> &isSelected, int targetSample,
+                     bool reuseIdenticalSettings);
     void handleMeasurementDrag(QDropEvent *event, int targetSample);
     void handleDepthProfileDrag(QDropEvent *event, QTreeWidgetItem *target);
     void copyDepthProfile(const DepthProfile *profile, Measurement *target);
@@ -186,8 +196,8 @@ private:
 
     Project *m_project = nullptr;
     QTreeWidget *m_tree;
-    QAction *m_copySettingsAction;
-    QAction *m_pasteSettingsAction;
+    QAction *m_copyAction;
+    QAction *m_pasteAction;
 };
 
 #endif // JARA_PROJECTPANEL_H

@@ -25,6 +25,7 @@
 #include <QJsonArray>
 #include <QJsonObject>
 #include <QColor>
+#include <QDir>
 #include <QHash>
 #include <QList>
 #include <QPointF>
@@ -420,6 +421,14 @@ std::unique_ptr<Measurement> copyMeasurement(const Measurement &measurement);
 // "Name" when it is not taken, otherwise "Name (2)", "Name (3)" and so on
 QString uniqueName(const QString &name, const QStringList &taken);
 
+struct Sample;
+// For copying through the clipboard: the JSON of a project with a copy of the sample, or only of one of its
+// measurements, and the settings its measurements use. Paths are absolute, so that it can be read anywhere on the same
+// computer with Project::fromJson(). With a measurement, the sample only carries it and has no attached files, and
+// "copiedMeasurements" is true in the JSON (see isCopiedMeasurements()).
+QByteArray sampleClipboardJson(const Sample &sample, const Measurement *onlyMeasurement = nullptr);
+bool isCopiedMeasurements(const QByteArray &data);
+
 struct Sample {
     QString name;
     QString description;
@@ -516,6 +525,8 @@ public:
     }
 
     static std::unique_ptr<Project> load(const QString &fileName, QString &errorMessage);
+    // A project from the JSON of a project file, its relative paths resolved against baseDir. It has no file name.
+    static std::unique_ptr<Project> fromJson(const QByteArray &data, const QDir &baseDir, QString &errorMessage);
     bool save(const QString &fileName, QString &errorMessage);
     // The project as saved, with each referenced file stored as storedPath gives it. Files without a checksum get one.
     QByteArray toJson(const std::function<QString(const QString &path)> &storedPath);

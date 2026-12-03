@@ -44,6 +44,12 @@ the project.
   are ignored. The order of the lines is the order the events were measured in, which the
   [split analysis](split-analysis.md) relies on.
 - Measurements can be dragged to another sample.
+- **Copy** (Ctrl+C, ⌘C on macOS) in the context menu of a sample or a measurement and **Paste** (Ctrl+V) copy it
+  within the project or to another project open in another JaRA. A pasted sample becomes a new sample; a pasted
+  measurement is added to the current sample, or to a new sample named after its own when no sample is current. The
+  measurement keeps its selections, energy spectra, depth profiles and split analyses, and refers to the same data
+  file. The settings it uses come along: settings that are already in the project, the same by name and values, are
+  used as they are, others are added.
 
 A measurement shows its name, description and data file, and the experimental, detector
 and physics settings assigned to it, see [Settings](settings.md). The tab also shows the beam, the angles and the exit

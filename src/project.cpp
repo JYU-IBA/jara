@@ -1258,8 +1258,17 @@ std::unique_ptr<Project> Project::load(const QString &fileName, QString &errorMe
         errorMessage = file.errorString();
         return nullptr;
     }
+    const QFileInfo fileInfo(fileName);
+    std::unique_ptr<Project> project = fromJson(file.readAll(), fileInfo.absoluteDir(), errorMessage);
+    if(project) {
+        project->m_fileName = fileInfo.absoluteFilePath();
+    }
+    return project;
+}
+
+std::unique_ptr<Project> Project::fromJson(const QByteArray &data, const QDir &baseDir, QString &errorMessage) {
     QJsonParseError parseError{};
-    const QJsonDocument document = QJsonDocument::fromJson(file.readAll(), &parseError);
+    const QJsonDocument document = QJsonDocument::fromJson(data, &parseError);
     if(document.isNull()) {
         errorMessage = parseError.errorString();
         return nullptr;
@@ -1276,8 +1285,6 @@ std::unique_ptr<Project> Project::load(const QString &fileName, QString &errorMe
     }
 
     auto project = std::make_unique<Project>();
-    const QFileInfo fileInfo(fileName);
-    const QDir baseDir = fileInfo.absoluteDir();
     for(const auto &value : root["experimentalSettings"].toArray()) {
         project->m_settings.push_back(std::make_unique<ExperimentalSettings>(settingsFromJson(value.toObject())));
     }
@@ -1301,9 +1308,60 @@ std::unique_ptr<Project> Project::load(const QString &fileName, QString &errorMe
     project->m_saved = timeFromJson(root["saved"]);
     project->m_saveCount = std::max(0, root["saveCount"].toInt());
     project->m_savedBy = root["savedBy"].toString();
-    project->m_fileName = fileInfo.absoluteFilePath();
     project->sortByName();
     return project;
+}
+
+QByteArray sampleClipboardJson(const Sample &sample, const Measurement *onlyMeasurement) {
+    Project project;
+    auto copy = std::make_unique<Sample>();
+    copy->name = sample.name;
+    copy->description = sample.description;
+    copy->metadata = sample.metadata;
+    if(!onlyMeasurement) {
+        copy->files = sample.files;
+    }
+    // Each of the settings once, however many measurements use them
+    QHash<const ExperimentalSettings *, ExperimentalSettings *> settingsCopies;
+    QHash<const DetectorSettings *, DetectorSettings *> detectorCopies;
+    QHash<const PhysicsSettings *, PhysicsSettings *> physicsCopies;
+    for(const auto &measurement : sample.measurements) {
+        if(onlyMeasurement && measurement.get() != onlyMeasurement) {
+            continue;
+        }
+        auto measurementCopy = copyMeasurement(*measurement);
+        if(measurement->settings) {
+            if(!settingsCopies.contains(measurement->settings)) {
+                settingsCopies.insert(measurement->settings, project.addSettings(*measurement->settings));
+            }
+            measurementCopy->settings = settingsCopies.value(measurement->settings);
+        }
+        if(measurement->detector) {
+            if(!detectorCopies.contains(measurement->detector)) {
+                detectorCopies.insert(measurement->detector, project.addDetector(*measurement->detector));
+            }
+            measurementCopy->detector = detectorCopies.value(measurement->detector);
+        }
+        if(measurement->physics) {
+            if(!physicsCopies.contains(measurement->physics)) {
+                physicsCopies.insert(measurement->physics, project.addPhysics(*measurement->physics));
+            }
+            measurementCopy->physics = physicsCopies.value(measurement->physics);
+        }
+        copy->measurements.push_back(std::move(measurementCopy));
+    }
+    project.addSample(std::move(copy));
+    QJsonObject root = QJsonDocument::fromJson(project.toJson([](const QString &path) {
+                                                   return path.isEmpty() ? path : QFileInfo(path).absoluteFilePath();
+                                               })).object();
+    if(onlyMeasurement) {
+        root["copiedMeasurements"] = true;
+    }
+    return QJsonDocument(root).toJson(QJsonDocument::Compact);
+}
+
+bool isCopiedMeasurements(const QByteArray &data) {
+    return QJsonDocument::fromJson(data).object()["copiedMeasurements"].toBool();
 }
 
 std::unique_ptr<Report> Project::reportFromJson(const QJsonObject &json) const {

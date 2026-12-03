@@ -37,6 +37,7 @@ public:
     bool isSelected(const PhysicsSettings *physics) const { return m_selected.contains(physics); }
     bool isSelected(const Sample *sample) const { return m_selected.contains(sample); } // Also when only some measurements are
     bool isSelected(const Measurement *measurement) const { return m_selected.contains(measurement); }
+    bool isSelectedObject(const void *object) const { return m_selected.contains(object); } // Any of the above
     void accept() override;
 
 private:

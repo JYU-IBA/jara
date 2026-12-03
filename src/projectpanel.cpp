@@ -421,16 +421,16 @@ ProjectPanel::ProjectPanel(QWidget *parent) : QWidget(parent) {
     m_tree->setDragEnabled(true); // Measurements can be dragged to another sample, files between samples and the project
     m_tree->viewport()->installEventFilter(this); // Drops are handled in eventFilter()
 
-    m_copySettingsAction = new QAction("Copy", this);
-    m_copySettingsAction->setShortcut(QKeySequence::Copy);
-    m_pasteSettingsAction = new QAction("Paste Settings", this);
-    m_pasteSettingsAction->setShortcut(QKeySequence::Paste);
-    for(QAction *action : {m_copySettingsAction, m_pasteSettingsAction}) {
+    m_copyAction = new QAction("Copy", this);
+    m_copyAction->setShortcut(QKeySequence::Copy);
+    m_pasteAction = new QAction("Paste", this);
+    m_pasteAction->setShortcut(QKeySequence::Paste);
+    for(QAction *action : {m_copyAction, m_pasteAction}) {
         action->setShortcutContext(Qt::WidgetShortcut);
         m_tree->addAction(action);
     }
-    connect(m_copySettingsAction, &QAction::triggered, this, &ProjectPanel::copySettings);
-    connect(m_pasteSettingsAction, &QAction::triggered, this, &ProjectPanel::pasteSettings);
+    connect(m_copyAction, &QAction::triggered, this, &ProjectPanel::copy);
+    connect(m_pasteAction, &QAction::triggered, this, &ProjectPanel::paste);
 }
 
 void ProjectPanel::setProject(Project *project) {
@@ -756,7 +756,7 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
             menu.addAction("Edit", this, [this, item]() { openItem(item, false); });
             menu.addAction("Duplicate", this, &ProjectPanel::duplicateCurrentSettings);
             menu.addSeparator();
-            menu.addAction(m_copySettingsAction);
+            menu.addAction(m_copyAction);
             menu.addAction("Export...", this, &ProjectPanel::exportSettings);
             menu.addSeparator();
             if(nodeType(item) == SettingsNode) {
@@ -776,6 +776,7 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
         } else {
             if(nodeType(item) == SampleNode) {
                 menu.addAction("Open Sample", this, [this]() { emit sampleOpenRequested(currentSample()); });
+                menu.addAction(m_copyAction);
                 menu.addSeparator();
             } else if(nodeType(item) == MeasurementNode) {
                 menu.addAction("Open Measurement", this, [this]() { emit measurementInfoOpenRequested(currentMeasurement()); });
@@ -784,6 +785,8 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
                 menu.addAction("Add Depth Profile", this, &ProjectPanel::addDepthProfile);
                 menu.addAction("Add Split Analysis", this, &ProjectPanel::addSplit);
                 menu.addAction("Remove Measurement", this, &ProjectPanel::removeCurrentMeasurement);
+                menu.addSeparator();
+                menu.addAction(m_copyAction);
                 menu.addSeparator();
             } else if(nodeType(item) == HistogramNode) {
                 menu.addAction("Open ToF-E Histogram", this, [this]() { emit measurementOpenRequested(currentMeasurement()); });
@@ -825,11 +828,11 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
     menu.addAction("Add Report", this, &ProjectPanel::addReport);
     menu.addAction("Add Files to Project...", this, &ProjectPanel::addProjectFiles);
     menu.addSeparator();
-    m_pasteSettingsAction->setEnabled(!settingsInClipboard().isEmpty());
-    menu.addAction(m_pasteSettingsAction);
+    m_pasteAction->setEnabled(!settingsInClipboard().isEmpty() || projectInClipboard());
+    menu.addAction(m_pasteAction);
     menu.addAction("Import...", this, &ProjectPanel::importSettings);
     menu.exec(m_tree->viewport()->mapToGlobal(pos));
-    m_pasteSettingsAction->setEnabled(true); // The shortcut checks the clipboard itself
+    m_pasteAction->setEnabled(true); // The shortcut checks the clipboard itself
 }
 
 void ProjectPanel::addSettings() {
@@ -930,12 +933,21 @@ void ProjectPanel::duplicateCurrentSettings() {
     addSettingsCollection(currentSettingsCollection());
 }
 
-void ProjectPanel::copySettings() {
-    const SettingsCollection collection = currentSettingsCollection();
-    if(collection.isEmpty()) {
+void ProjectPanel::copy() {
+    QTreeWidgetItem *item = m_tree->currentItem();
+    if(!m_project || !item) {
         return;
     }
-    const QByteArray json = settingsCollectionToJson(collection);
+    QByteArray json;
+    if(const SettingsCollection collection = currentSettingsCollection(); !collection.isEmpty()) {
+        json = settingsCollectionToJson(collection);
+    } else if(nodeType(item) == SampleNode) {
+        json = sampleClipboardJson(*currentSample());
+    } else if(nodeType(item) == MeasurementNode) {
+        json = sampleClipboardJson(*currentSample(), currentMeasurement());
+    } else {
+        return;
+    }
     auto *mimeData = new QMimeData;
     mimeData->setData(JsonMimeType, json);
     mimeData->setText(QString::fromUtf8(json));
@@ -953,10 +965,39 @@ SettingsCollection ProjectPanel::settingsInClipboard() {
     return collection;
 }
 
-void ProjectPanel::pasteSettings() {
-    if(m_project) {
-        addSettingsCollection(settingsInClipboard());
+std::unique_ptr<Project> ProjectPanel::projectInClipboard(bool *copiedMeasurements) const {
+    const QMimeData *mimeData = QGuiApplication::clipboard()->mimeData();
+    if(!mimeData) {
+        return nullptr;
     }
+    const QByteArray data = mimeData->hasFormat(JsonMimeType) ? mimeData->data(JsonMimeType) : mimeData->text().toUtf8();
+    if(QJsonDocument::fromJson(data).object()["format"].toString() != "jara-project") {
+        return nullptr;
+    }
+    // Copied paths are absolute, others are taken to be relative to this project
+    QString errorMessage;
+    std::unique_ptr<Project> project = Project::fromJson(data, QDir(projectDirectory()), errorMessage);
+    if(!project || project->sampleCount() == 0) {
+        return nullptr;
+    }
+    if(copiedMeasurements) {
+        *copiedMeasurements = isCopiedMeasurements(data);
+    }
+    return project;
+}
+
+void ProjectPanel::paste() {
+    if(!m_project) {
+        return;
+    }
+    bool copiedMeasurements = false;
+    if(std::unique_ptr<Project> source = projectInClipboard(&copiedMeasurements)) {
+        // Everything in the clipboard was chosen when it was copied
+        importItems(*source, [](const void *) { return true; },
+                    copiedMeasurements ? sampleIndexOf(m_tree->currentItem()) : -1, true);
+        return;
+    }
+    addSettingsCollection(settingsInClipboard());
 }
 
 void ProjectPanel::exportSettings() {
@@ -1042,44 +1083,77 @@ void ProjectPanel::importProject(Project &source, const QString &fileName, int t
     if(dialog.exec() != QDialog::Accepted) {
         return;
     }
-    // Imported measurements keep their settings when the settings are imported too
+    importItems(source, [&dialog](const void *object) { return dialog.isSelectedObject(object); }, targetSample, false);
+}
+
+void ProjectPanel::importItems(Project &source, const std::function<bool(const void *)> &isSelected, int targetSample,
+                               bool reuseIdenticalSettings) {
+    // Imported measurements keep their settings when the settings are imported too. Settings are the same when they
+    // are stored the same.
     QHash<const ExperimentalSettings *, ExperimentalSettings *> settingsCopies;
     QHash<const DetectorSettings *, DetectorSettings *> detectorCopies;
     QHash<const PhysicsSettings *, PhysicsSettings *> physicsCopies;
     SettingsCollection collection;
+    QList<const ExperimentalSettings *> addedSettings;
+    QList<const DetectorSettings *> addedDetectors;
+    QList<const PhysicsSettings *> addedPhysics;
     for(size_t i = 0; i < source.settingsCount(); i++) {
-        if(dialog.isSelected(source.settings(i))) {
-            collection.experimental.append(*source.settings(i));
+        const ExperimentalSettings *settings = source.settings(i);
+        if(!isSelected(settings)) {
+            continue;
+        }
+        for(size_t j = 0; reuseIdenticalSettings && j < m_project->settingsCount() && !settingsCopies.contains(settings); j++) {
+            if(settingsToJson(*m_project->settings(j)) == settingsToJson(*settings)) {
+                settingsCopies.insert(settings, m_project->settings(j));
+            }
+        }
+        if(!settingsCopies.contains(settings)) {
+            collection.experimental.append(*settings);
+            addedSettings.append(settings);
         }
     }
     for(size_t i = 0; i < source.detectorCount(); i++) {
-        if(dialog.isSelected(source.detector(i))) {
-            collection.detectors.append(*source.detector(i));
+        const DetectorSettings *detector = source.detector(i);
+        if(!isSelected(detector)) {
+            continue;
+        }
+        for(size_t j = 0; reuseIdenticalSettings && j < m_project->detectorCount() && !detectorCopies.contains(detector); j++) {
+            if(detectorToJson(*m_project->detector(j)) == detectorToJson(*detector)) {
+                detectorCopies.insert(detector, m_project->detector(j));
+            }
+        }
+        if(!detectorCopies.contains(detector)) {
+            collection.detectors.append(*detector);
+            addedDetectors.append(detector);
         }
     }
     for(size_t i = 0; i < source.physicsCount(); i++) {
-        if(dialog.isSelected(source.physics(i))) {
-            collection.physics.append(*source.physics(i));
+        const PhysicsSettings *physics = source.physics(i);
+        if(!isSelected(physics)) {
+            continue;
+        }
+        for(size_t j = 0; reuseIdenticalSettings && j < m_project->physicsCount() && !physicsCopies.contains(physics); j++) {
+            if(physicsToJson(*m_project->physics(j)) == physicsToJson(*physics)) {
+                physicsCopies.insert(physics, m_project->physics(j));
+            }
+        }
+        if(!physicsCopies.contains(physics)) {
+            collection.physics.append(*physics);
+            addedPhysics.append(physics);
         }
     }
     const size_t settingsBefore = m_project->settingsCount();
     const size_t detectorsBefore = m_project->detectorCount();
     const size_t physicsBefore = m_project->physicsCount();
     addSettingsCollection(collection);
-    for(size_t i = 0, added = 0; i < source.settingsCount(); i++) {
-        if(dialog.isSelected(source.settings(i))) {
-            settingsCopies.insert(source.settings(i), m_project->settings(settingsBefore + added++));
-        }
+    for(qsizetype i = 0; i < addedSettings.size(); i++) {
+        settingsCopies.insert(addedSettings[i], m_project->settings(settingsBefore + static_cast<size_t>(i)));
     }
-    for(size_t i = 0, added = 0; i < source.detectorCount(); i++) {
-        if(dialog.isSelected(source.detector(i))) {
-            detectorCopies.insert(source.detector(i), m_project->detector(detectorsBefore + added++));
-        }
+    for(qsizetype i = 0; i < addedDetectors.size(); i++) {
+        detectorCopies.insert(addedDetectors[i], m_project->detector(detectorsBefore + static_cast<size_t>(i)));
     }
-    for(size_t i = 0, added = 0; i < source.physicsCount(); i++) {
-        if(dialog.isSelected(source.physics(i))) {
-            physicsCopies.insert(source.physics(i), m_project->physics(physicsBefore + added++));
-        }
+    for(qsizetype i = 0; i < addedPhysics.size(); i++) {
+        physicsCopies.insert(addedPhysics[i], m_project->physics(physicsBefore + static_cast<size_t>(i)));
     }
     auto importMeasurement = [&](const Measurement &measurement) {
         auto copy = copyMeasurement(measurement);
@@ -1102,7 +1176,7 @@ void ProjectPanel::importProject(Project &source, const QString &fileName, int t
     const void *select = nullptr;
     for(size_t i = 0; i < source.sampleCount(); i++) {
         const Sample *sample = source.sample(i);
-        if(!dialog.isSelected(sample)) {
+        if(!isSelected(sample)) {
             continue;
         }
         Sample *target = nullptr;
@@ -1118,8 +1192,13 @@ void ProjectPanel::importProject(Project &source, const QString &fileName, int t
             select = target;
         }
         for(const auto &measurement : sample->measurements) {
-            if(dialog.isSelected(measurement.get())) {
+            if(isSelected(measurement.get())) {
+                QStringList names;
+                for(const auto &existing : target->measurements) {
+                    names.append(existing->name);
+                }
                 target->measurements.push_back(importMeasurement(*measurement));
+                target->measurements.back()->name = uniqueName(measurement->name, names);
                 if(targetSample >= 0) {
                     select = target->measurements.back().get();
                 }
