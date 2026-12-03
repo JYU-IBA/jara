@@ -14,11 +14,13 @@
 
 #include "selectionsview.h"
 #include "cutlist.h"
+#include "eventstore.h"
 
 #include <QLabel>
 #include <QVBoxLayout>
 
-SelectionsView::SelectionsView(Measurement *measurement, QWidget *parent) : QWidget(parent), m_measurement(measurement) {
+SelectionsView::SelectionsView(EventStore &store, Measurement *measurement, QWidget *parent)
+    : QWidget(parent), m_store(store), m_measurement(measurement) {
     auto *hint = new QLabel("Right-click selections to change, remove, copy or paste them, double-click to edit their "
                             "properties. Selections are drawn in the ToF-E histogram.");
     hint->setWordWrap(true);
@@ -36,8 +38,10 @@ SelectionsView::SelectionsView(Measurement *measurement, QWidget *parent) : QWid
 
     connect(m_cutList, &CutList::modified, this, &SelectionsView::modified);
     connect(m_cutList, &CutList::message, m_statusLabel, &QLabel::setText);
+    refresh();
 }
 
 void SelectionsView::refresh() {
+    m_store.countCutEvents(m_measurement);
     m_cutList->refresh();
 }

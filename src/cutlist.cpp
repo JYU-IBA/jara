@@ -141,7 +141,8 @@ CutList::CutList(Measurement *measurement, bool compact, QWidget *parent)
         headerItem()->setToolTip(DividesColumn, "The selection divides the measurement into parts in split analyses and "
                                                 "the ranges of energy spectra and depth profiles");
         headerItem()->setToolTip(ToFEdgeColumn, "Channel of the leading edge accepted in the ToF calibration");
-        setColumnHidden(EventsColumn, true);
+        headerItem()->setToolTip(EventsColumn, "Events inside the selection, counted again when the selection or the data "
+                                               "changes. Empty when the data file cannot be read.");
         setSortingEnabled(false);
     }
 
@@ -161,16 +162,6 @@ CutList::CutList(Measurement *measurement, bool compact, QWidget *parent)
     connect(this, &QTreeWidget::itemSelectionChanged, this, [this]() { emit selectedCutsChanged(selectedRows()); });
     connect(this, &QTreeWidget::itemDoubleClicked, this, &CutList::editCut);
     connect(this, &QTreeWidget::customContextMenuRequested, this, &CutList::showContextMenu);
-    refresh();
-}
-
-void CutList::setEvents(std::span<const ToFEEvent> events) {
-    m_events = events;
-    m_counts.clear();
-    m_hasEvents = true;
-    if(!m_compact) {
-        setColumnHidden(EventsColumn, false);
-    }
     refresh();
 }
 
@@ -215,16 +206,7 @@ void CutList::refresh() {
         clear();
         for(const Cut &cut : m_measurement->cuts) {
             const bool divides = cut.id == m_measurement->referenceCutId;
-            qsizetype events = -1;
-            if(m_hasEvents) {
-                const auto counted = m_counts.constFind(cut.id);
-                if(counted != m_counts.cend() && counted->first == cut.polygon) {
-                    events = counted->second;
-                } else {
-                    events = static_cast<qsizetype>(countEventsIn(m_events, cut.polygon));
-                    m_counts.insert(cut.id, {cut.polygon, events});
-                }
-            }
+            const qsizetype events = cut.events.value_or(-1);
             auto *item = new QTreeWidgetItem;
             item->setData(0, Qt::UserRole, cut.id);
             item->setIcon(LabelColumn, colorSwatch(cut.color));

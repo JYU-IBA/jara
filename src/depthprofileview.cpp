@@ -13,6 +13,7 @@
  */
 
 #include "depthprofileview.h"
+#include "eventstore.h"
 #include "rangewidget.h"
 #include "tableexport.h"
 #include "colorbutton.h"
@@ -116,26 +117,19 @@ QString changeText(double change) {
 }
 }
 
-DepthProfileView::DepthProfileView(Measurement *measurement, DepthProfile *profile, QWidget *parent)
+DepthProfileView::DepthProfileView(EventStore &store, Measurement *measurement, DepthProfile *profile, QWidget *parent)
     : QWidget(parent), m_measurement(measurement), m_profile(profile) {
     auto *layout = new QVBoxLayout(this);
 
-    QString errorMessage;
-    bool loaded = false;
-    if(measurement->path.isEmpty()) {
-        errorMessage = "The measurement has no data file.";
-    } else {
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        loaded = loadAscFile(measurement->path, m_events, errorMessage);
-        QApplication::restoreOverrideCursor();
-    }
-    if(!loaded) {
-        auto *label = new QLabel(QString("Could not load %1:\n%2").arg(measurement->path, errorMessage));
+    const MeasurementEvents &events = store.events(measurement, this);
+    if(!events.isLoaded()) {
+        auto *label = new QLabel(events.errorMessage);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
         layout->addWidget(label);
         return;
     }
+    m_events = &events.list;
 
     m_plot = new SpectrumPlotWidget;
     SpectrumPlotWidget::YAxis yAxis;
@@ -353,7 +347,7 @@ QWidget *DepthProfileView::createSidePanel() {
     auto *selectionLayout = new QVBoxLayout(selectionGroup);
     selectionLayout->setContentsMargins(6, 6, 6, 6);
     selectionLayout->addLayout(summaryRow);
-    m_rangeWidget = new MeasurementRangeWidget(&m_events, m_measurement);
+    m_rangeWidget = new MeasurementRangeWidget(m_events, m_measurement);
     m_rangeWidget->setRange(m_profile->rangeMin, m_profile->rangeMax);
     m_cutRangesButton = new QPushButton("Per Selection...");
     m_cutRangesButton->setToolTip("Narrower parts for some selections, e.g. hydrogen only from the beginning");
@@ -656,7 +650,7 @@ void DepthProfileView::updateCutRanges() {
             auto *check = new QCheckBox(cutLabel(*cut));
             check->setIcon(colorSwatch(cut->color));
             check->setToolTip("Use a part of the profile's part of the measurement for this selection");
-            auto *range = new MeasurementRangeWidget(&m_events, m_measurement);
+            auto *range = new MeasurementRangeWidget(m_events, m_measurement);
             m_cutRangesGrid->addWidget(check, row, 0, Qt::AlignTop);
             m_cutRangesGrid->addWidget(range, row, 1);
             m_cutRangeChecks.insert(id, check);
@@ -854,7 +848,7 @@ void DepthProfileView::recalculate() {
     stopIterating();
     m_calculatedInputs = depthProfileInputs(*m_measurement, *m_profile);
     QApplication::setOverrideCursor(Qt::WaitCursor);
-    m_calculation = std::make_unique<DepthProfileCalculation>(m_events, m_calculatedInputs);
+    m_calculation = std::make_unique<DepthProfileCalculation>(*m_events, m_calculatedInputs);
     QApplication::restoreOverrideCursor();
     setStale(false);
     const QString warning = elementOverlapWarning(m_calculatedInputs);

@@ -15,7 +15,6 @@
 #ifndef JARA_ANGLECALIBRATIONWINDOW_H
 #define JARA_ANGLECALIBRATIONWINDOW_H
 
-#include <map>
 #include <vector>
 
 #include <QStringList>
@@ -58,19 +57,11 @@ signals:
     void calibrationApplied(); // The angle calibration of the detector was changed
 
 private:
-    struct LoadedData {
-        QString path;
-        bool loaded = false;
-        QString errorMessage;
-        std::vector<ToFEEvent> events;
-        size_t withTiming = 0; // Events with a timing value
-    };
-
     QList<Measurement *> measurements() const; // Assigned to the detector, in project order
-    const LoadedData &loadData(Measurement *measurement);
     void updateList();
     void updateEdgeChoices();
-    void collectEvents(); // Of the checked measurements, the plots start over
+    // Of the checked measurements, the plots start over. Their events are taken from the store and released after.
+    void collectEvents();
     void smoothEvents(); // Spreads their timing values, the plots start over
     void fit(); // With the current options, after a moment so that the controls can settle
     void showFit();
@@ -84,10 +75,10 @@ private:
 
     Project *m_project;
     DetectorSettings *m_detector;
-    std::map<Measurement *, LoadedData> m_data;
     QList<Measurement *> m_checked;
     QStringList m_collectedPaths; // Of the checked measurements when the events were collected
     qsizetype m_collectedCount = -1;
+    bool m_eventsChanged = false; // The events of a checked measurement were reloaded, collected again on refresh
     std::vector<ToFEEvent> m_events; // Pooled, with timing values
     std::vector<ToFEEvent> m_smoothedEvents; // The above with the timing smoothing, plotted and fitted
     double m_smoothedWith = 0; // Smoothing of the events above, ticks

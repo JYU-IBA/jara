@@ -19,6 +19,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <span>
 #include <vector>
 
 #include <QDateTime>
@@ -34,6 +35,9 @@
 
 #include "coincidence.h"
 #include "units.h"
+
+struct ToFEEvent;
+class EventStore;
 
 struct MetadataEntry {
     QString key;
@@ -84,6 +88,9 @@ struct Cut {
     // its element
     std::optional<double> abundance;
     double weight = 1; // Additional weight of the events in depth profiles, MinCutWeight...MaxCutWeight
+    // Events inside the polygon in the data file of the measurement. Cleared when the polygon or the data changes, and
+    // counted again when the events are in memory, see EventStore.
+    std::optional<qsizetype> events;
 };
 
 constexpr double MinCutWeight = 0;
@@ -411,9 +418,13 @@ struct Measurement {
     const Cut *cut(int id) const; // nullptr when there is no such cut
     const Cut *referenceCut() const { return cut(referenceCutId); } // nullptr when all events count
     QList<QPointF> referencePolygon() const; // Of the reference, empty when all events count
+    // Counts the events inside the cuts that have no count. The events are those of the data file of the measurement.
+    // Returns whether any were counted.
+    bool countCutEvents(std::span<const ToFEEvent> events);
+    void clearCutEvents(); // After the data file changed
     void removeCut(int index); // Also from the spectra, depth profiles, split analyses and as the reference
-    // Cuts copied from another measurement get ids of this one and lose their ToF edges, which were found in the data
-    // they were copied from. Added to the cuts, or replacing them: then a copied cut takes the id (and ToF edge) of an
+    // Cuts copied from another measurement get ids of this one and lose their ToF edges and event counts, which were
+    // found in the data they were copied from. Added to the cuts, or replacing them: then a copied cut takes the id (and ToF edge) of an
     // old cut of the same element or isotope and type, so that spectra, depth profiles and split analyses keep it, and
     // old cuts without a copied counterpart are removed. dividingId is the id of the copied cut that divided its
     // measurement, 0 for none: replacing, it divides this one (none when 0); added, it divides this one only when no
@@ -525,6 +536,13 @@ bool isReportUpToDate(const Report &report, const QString &projectName,
 
 class Project {
 public:
+    Project();
+    ~Project();
+    Project(const Project &) = delete;
+    Project &operator=(const Project &) = delete;
+
+    // The events of the measurements' data files while they are used, not saved
+    EventStore &events() { return *m_events; }
     // Calls f for every measurement in the project
     template<typename F> void forEachMeasurement(F f) const {
         for(const auto &sample : m_samples) {
@@ -641,6 +659,7 @@ private:
     std::vector<std::unique_ptr<PhysicsSettings>> m_physics; // Same as above
     std::vector<std::unique_ptr<Sample>> m_samples; // Pointers stay valid when samples are added or removed
     std::vector<std::unique_ptr<Report>> m_reports; // Pointers stay valid, report views refer to them
+    std::unique_ptr<EventStore> m_events;
 
     std::unique_ptr<Report> reportFromJson(const QJsonObject &json) const; // After the samples are read
 };

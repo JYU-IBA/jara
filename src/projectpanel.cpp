@@ -824,6 +824,8 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
             } else if(nodeType(item) == MeasurementNode) {
                 menu.addAction("Open Measurement", this, [this]() { emit measurementInfoOpenRequested(currentMeasurement()); });
                 menu.addAction("Open ToF-E Histogram", this, [this]() { emit measurementOpenRequested(currentMeasurement()); });
+                menu.addAction("Reload Data", this, [this]() { emit dataReloadRequested(currentMeasurement()); })
+                        ->setToolTip("Read the data file again, e.g. after it was changed outside JaRA");
                 menu.addAction("Add Energy Spectrum", this, &ProjectPanel::addSpectrum);
                 menu.addAction("Add Depth Profile", this, &ProjectPanel::addDepthProfile);
                 menu.addAction("Add Split Analysis", this, &ProjectPanel::addSplit);
@@ -1877,17 +1879,20 @@ void ProjectPanel::addMeasurementFiles(int sampleIndex, const QStringList &fileN
 
 const Measurement *ProjectPanel::addMeasurementsTo(Sample *sample, const QStringList &fileNames, DetectorSettings *detector) {
     const Measurement *last = nullptr;
+    QList<Measurement *> rewritten; // Their data files may have changed
     QApplication::setOverrideCursor(Qt::WaitCursor); // Checksums of large files take a while
     for(const QString &fileName : fileNames) {
         const QFileInfo fileInfo(fileName);
         const QString path = fileInfo.absoluteFilePath();
-        const QString checksum = fileChecksum(path);
-        // A file written again, e.g. converted with other parameters, is the same measurement
+        // A file written again, e.g. converted with other parameters, is the same measurement. Its data is reloaded,
+        // which also updates its checksum.
         const Measurement *existing = nullptr;
         for(size_t i = 0; i < m_project->sampleCount(); i++) {
             for(const auto &measurement : m_project->sample(i)->measurements) {
                 if(measurement->path == path) {
-                    measurement->sha256 = checksum;
+                    if(!rewritten.contains(measurement.get())) {
+                        rewritten.append(measurement.get());
+                    }
                     if(m_project->sample(i) == sample) {
                         existing = measurement.get();
                     }
@@ -1902,7 +1907,7 @@ const Measurement *ProjectPanel::addMeasurementsTo(Sample *sample, const QString
         const bool asc = fileInfo.suffix().compare(QLatin1String("asc"), Qt::CaseInsensitive) == 0;
         auto measurement = std::make_unique<Measurement>(asc ? fileInfo.completeBaseName() : fileInfo.fileName(),
                                                          QString(), path);
-        measurement->sha256 = checksum;
+        measurement->sha256 = fileChecksum(path);
         // When there is no choice to make, assign the settings right away
         if(m_project->settingsCount() == 1) {
             measurement->settings = m_project->settings(0);
@@ -1919,6 +1924,9 @@ const Measurement *ProjectPanel::addMeasurementsTo(Sample *sample, const QString
         sample->measurements.push_back(std::move(measurement));
     }
     QApplication::restoreOverrideCursor();
+    for(Measurement *measurement : rewritten) {
+        emit dataReloadRequested(measurement);
+    }
     return last;
 }
 

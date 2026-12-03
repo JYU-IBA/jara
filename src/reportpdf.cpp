@@ -16,6 +16,7 @@
 #include "anglecalibration.h"
 #include "depthprofile.h"
 #include "depthprofileview.h"
+#include "eventstore.h"
 #include "efficiencydialog.h"
 #include "elements.h"
 #include "foildialog.h"
@@ -245,7 +246,7 @@ bool writeReportPdf(Project &project, Report &report, const QString &fileName, Q
         if(progress.wasCanceled()) {
             return false;
         }
-        DepthProfileView view(row.measurement, row.profile);
+        DepthProfileView view(project.events(), row.measurement, row.profile);
         view.calculateNow();
         row.error = view.errorMessage();
         if(!row.error.isEmpty()) {
@@ -286,7 +287,7 @@ bool writeReportPdf(Project &project, Report &report, const QString &fileName, Q
         }
         const Sample *sample = project.sampleOf(measurement);
         Plot plot{QString("%1 / %2 / %3").arg(sample ? sample->name : QString(), measurement->name, split->name), nullptr};
-        SplitView view(measurement, split);
+        SplitView view(project.events(), measurement, split);
         if(view.plot() && view.errorMessage().isEmpty()) {
             plot.widget = takePlot(view.plot());
         }

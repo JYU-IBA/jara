@@ -73,7 +73,9 @@ measurements, see [Copying selections](selections.md#copying-selections). Right-
 - **Add Depth Profile**, see [Depth profiles](depth-profiles.md)
 - **Add Split Analysis**, see [Split analysis](split-analysis.md)
 
-They appear under the measurement and are saved in the project. **Duplicate** in their context menu makes a copy with
+They appear under the measurement and are saved in the project. The data file of a measurement is read when a tab or
+window needs it, once for all of them, and freed when none of them is open; a file changed outside JaRA is read again
+with **Reload Data** in the context menu of the measurement, which also records the file's new checksum. **Duplicate** in their context menu makes a copy with
 all of their settings under the same measurement. Depth profiles can be dragged to another measurement, which copies
 them. [Reports](reports.md) collect depth profiles of several measurements into a PDF.
 

@@ -23,6 +23,7 @@
 #include "spectrumplotwidget.h"
 #include "tofedata.h"
 
+class EventStore;
 struct EnergySpectrum;
 struct Measurement;
 class QDoubleSpinBox;
@@ -31,14 +32,15 @@ class QListWidget;
 class QListWidgetItem;
 class MeasurementRangeWidget;
 
-// Tab in the main work area showing an energy spectrum of a measurement. Loads the measurement's data file when
-// created. Changes made here recalculate the spectrum right away. Changes made elsewhere, to the selections or the
-// ToF calibration, only mark the spectrum as out of date until it is refreshed.
+// Tab in the main work area showing an energy spectrum of a measurement. Uses the measurement's events from the store,
+// it is replaced by a new view when they are reloaded. Changes made here recalculate the spectrum right away. Changes
+// made elsewhere, to the selections or the ToF calibration, only mark the spectrum as out of date until it is
+// refreshed.
 class EnergySpectrumView : public QWidget {
     Q_OBJECT
 
 public:
-    EnergySpectrumView(Measurement *measurement, EnergySpectrum *spectrum, QWidget *parent = nullptr);
+    EnergySpectrumView(EventStore &store, Measurement *measurement, EnergySpectrum *spectrum, QWidget *parent = nullptr);
     Measurement *measurement() const { return m_measurement; }
     EnergySpectrum *spectrum() const { return m_spectrum; }
     QString title() const; // Measurement and spectrum names, marked when out of date
@@ -66,7 +68,8 @@ private:
 
     Measurement *m_measurement;
     EnergySpectrum *m_spectrum;
-    std::vector<ToFEEvent> m_events;
+    // Of the store, valid while the view exists: it is replaced by a new view when they are reloaded
+    const std::vector<ToFEEvent> *m_events = nullptr;
     EnergySpectrumInputs m_calculatedInputs;
     EnergySpectrumResult m_result;
     bool m_stale = false;

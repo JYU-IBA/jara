@@ -16,6 +16,8 @@
 #include "archive.h"
 #include "defaults.h"
 #include "elements.h"
+#include "eventstore.h"
+#include "tofedata.h"
 #include "version.h"
 
 #include <algorithm>
@@ -637,6 +639,23 @@ QList<QPointF> Measurement::referencePolygon() const {
     return reference ? reference->polygon : QList<QPointF>();
 }
 
+bool Measurement::countCutEvents(std::span<const ToFEEvent> events) {
+    bool counted = false;
+    for(Cut &cut : cuts) {
+        if(!cut.events) {
+            cut.events = static_cast<qsizetype>(countEventsIn(events, cut.polygon));
+            counted = true;
+        }
+    }
+    return counted;
+}
+
+void Measurement::clearCutEvents() {
+    for(Cut &cut : cuts) {
+        cut.events.reset();
+    }
+}
+
 void Measurement::removeCut(int index) {
     const int id = cuts.at(index).id;
     cuts.removeAt(index);
@@ -668,7 +687,9 @@ QList<int> Measurement::addCopiedCuts(const QList<Cut> &copied, bool replace, in
             dividing = added.size();
         }
         cut.id = 0;
+        // Found in the data they were copied from
         cut.tofEdge.reset();
+        cut.events.reset();
         for(const Cut &old : cuts) {
             if(replace && old.z == cut.z && old.a == cut.a && old.type == cut.type && !kept.contains(old.id)) {
                 cut.id = old.id;
@@ -768,6 +789,9 @@ QJsonArray cutsToJson(const QList<Cut> &cuts) {
             object["tofEdge"] = QJsonObject{{"channel", cut.tofEdge->channel}, {"sigma", cut.tofEdge->sigma},
                                             {"manual", cut.tofEdge->manual}};
         }
+        if(cut.events) {
+            object["events"] = static_cast<qint64>(*cut.events);
+        }
         result.append(object);
     }
     return result;
@@ -799,6 +823,9 @@ QList<Cut> cutsFromJson(const QJsonArray &json) {
         if(object.contains("tofEdge")) {
             const QJsonObject edge = object["tofEdge"].toObject();
             cut.tofEdge = ToFEdge{edge["channel"].toDouble(), edge["sigma"].toDouble(), edge["manual"].toBool()};
+        }
+        if(const qint64 events = object["events"].toInteger(-1); events >= 0) {
+            cut.events = static_cast<qsizetype>(events);
         }
         cuts.append(cut);
     }
@@ -1300,6 +1327,10 @@ bool settingsCollectionFromJson(const QByteArray &data, SettingsCollection &coll
     return true;
 }
 
+Project::Project() : m_events(std::make_unique<EventStore>(*this)) {}
+
+Project::~Project() = default;
+
 std::unique_ptr<Project> Project::load(const QString &fileName, QString &errorMessage) {
     QFile file(fileName);
     if(!file.open(QIODevice::ReadOnly)) {
@@ -1530,6 +1561,11 @@ QList<Project::FileProblem> Project::verifyFiles() {
         for(const auto &measurement : sample->measurements) {
             if(!measurement->path.isEmpty()) {
                 verify(measurement->path, measurement->sha256);
+                // The events were counted in the file as it was
+                const QString &path = measurement->path;
+                if(std::any_of(problems.begin(), problems.end(), [&path](const FileProblem &p) { return p.path == path && !p.missing; })) {
+                    measurement->clearCutEvents();
+                }
             }
         }
         for(AttachedFile &file : sample->files) {

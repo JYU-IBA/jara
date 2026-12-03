@@ -16,6 +16,7 @@
 #include "calibrationplotwidget.h"
 #include "colorbutton.h"
 #include "elements.h"
+#include "eventstore.h"
 #include "project.h"
 #include "spectrumplotwidget.h"
 
@@ -78,6 +79,9 @@ void setMeasurement(QTreeWidgetItem *item, Measurement *measurement) {
 
 ToFCalibrationWindow::ToFCalibrationWindow(Project *project, DetectorSettings *detector, QWidget *parent)
     : QWidget(parent, Qt::Window), m_project(project), m_detector(detector) {
+    connect(&project->events(), &EventStore::eventsChanged, this, [this](Measurement *measurement) {
+        m_eventsChanged = m_eventsChanged || measurement == m_measurement;
+    });
     m_tree = new QTreeWidget;
     m_tree->setHeaderLabels({"Selection", "Edge (ch)", "Expected ToF (ns)"});
     m_tree->header()->setSectionResizeMode(QHeaderView::ResizeToContents);
@@ -247,41 +251,32 @@ Cut *ToFCalibrationWindow::currentCut() const {
     return nullptr;
 }
 
-const ToFCalibrationWindow::LoadedData &ToFCalibrationWindow::loadData(Measurement *measurement) {
-    LoadedData &data = m_data[measurement];
-    if(data.loaded && data.path == measurement->path) {
-        return data;
+const MeasurementEvents &ToFCalibrationWindow::loadData(Measurement *measurement) {
+    EventStore &store = m_project->events();
+    if(m_eventsOf && m_eventsOf != measurement) {
+        store.release(m_eventsOf, this);
     }
-    data = LoadedData{measurement->path};
-    if(measurement->path.isEmpty()) {
-        data.errorMessage = QStringLiteral("The measurement has no data file.");
-        return data;
-    }
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    data.loaded = loadAscFile(measurement->path, data.events, data.errorMessage);
-    QApplication::restoreOverrideCursor();
-    if(!data.loaded) {
-        data.errorMessage = QString("Could not load %1: %2").arg(measurement->path, data.errorMessage);
-    }
-    return data;
+    m_eventsOf = measurement;
+    return store.events(measurement, this);
 }
 
 void ToFCalibrationWindow::refresh() {
     setWindowTitle(QString("ToF Calibration — %1").arg(nameOrUnnamed(m_detector->name)));
     const QList<Measurement *> current = measurements();
-    // Measurements may have been removed or assigned to other detectors, their data is not needed any more
-    std::erase_if(m_data, [&current](const auto &entry) {
-        return !current.contains(entry.first) || entry.second.path != entry.first->path;
-    });
     const Cut *cut = current.contains(m_measurement) ? currentCut() : nullptr;
     if(!cut) {
+        // The measurement may have been removed or assigned to another detector, its data is not needed any more
+        if(m_eventsOf) {
+            m_project->events().release(m_eventsOf, this);
+            m_eventsOf = nullptr;
+        }
         m_measurement = nullptr;
         m_counts.clear();
         m_hasEdge = false;
         m_plot->setCurves(1, {}, SpectrumPlotWidget::ViewChange::ShowAll);
         m_plot->setMarkers({});
         m_plot->setOverlay({}, FitColor);
-    } else if(cut->polygon != m_polygon) {
+    } else if(cut->polygon != m_polygon || m_eventsChanged) {
         showSelection(m_measurement, m_cutId);
     }
     updateTree();
@@ -348,11 +343,12 @@ void ToFCalibrationWindow::showSelection(Measurement *measurement, int cutId) {
     m_measurement = measurement;
     m_cutId = cutId;
     const Cut *cut = currentCut();
-    const LoadedData &data = loadData(measurement);
+    const MeasurementEvents &data = loadData(measurement);
+    m_eventsChanged = false;
     m_counts.clear();
     m_polygon = cut->polygon;
-    if(data.loaded) {
-        m_counts = tofHistogram(data.events, cut->polygon);
+    if(data.isLoaded()) {
+        m_counts = tofHistogram(data.list, cut->polygon);
     }
     m_fit = findAndFitEdge(m_counts);
     if(cut->tofEdge) {
@@ -475,8 +471,8 @@ void ToFCalibrationWindow::updateInfo() {
         return;
     }
     QStringList lines;
-    const LoadedData &data = loadData(m_measurement);
-    if(!data.loaded) {
+    const MeasurementEvents &data = loadData(m_measurement);
+    if(!data.isLoaded()) {
         lines.append(QString("<span style='color: red'>%1</span>").arg(data.errorMessage.toHtmlEscaped()));
     } else if(!m_hasEdge) {
         lines.append(QString("<span style='color: red'>%1</span> Set the edge by hand or change the fit window.")

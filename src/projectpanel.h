@@ -104,6 +104,7 @@ signals:
     void sampleAboutToBeRemoved(Sample *sample);
     void measurementAboutToBeRemoved(Measurement *measurement);
     void measurementOpenRequested(Measurement *measurement); // Its ToF-E histogram
+    void dataReloadRequested(Measurement *measurement); // Its data file was written again or the user asked for it
     void selectionsOpenRequested(Measurement *measurement); // Its selections in a tab of their own
     void measurementInfoOpenRequested(Measurement *measurement);
     void sampleOpenRequested(Sample *sample);

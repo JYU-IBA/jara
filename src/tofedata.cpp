@@ -17,6 +17,7 @@
 #include <algorithm>
 #include <charconv>
 
+#include <QCryptographicHash>
 #include <QFile>
 
 namespace {
@@ -38,7 +39,7 @@ const char *parseNumber(const char *p, const char *end, double &value) {
 }
 }
 
-bool loadAscFile(const QString &fileName, std::vector<ToFEEvent> &events, QString &errorMessage) {
+bool loadAscFile(const QString &fileName, std::vector<ToFEEvent> &events, QString &errorMessage, QString *sha256) {
     QFile file(fileName);
     if(!file.open(QIODevice::ReadOnly)) {
         errorMessage = file.errorString();
@@ -46,6 +47,9 @@ bool loadAscFile(const QString &fileName, std::vector<ToFEEvent> &events, QStrin
     }
     events.clear();
     const QByteArray data = file.readAll();
+    if(sha256) {
+        *sha256 = QString::fromLatin1(QCryptographicHash::hash(data, QCryptographicHash::Sha256).toHex());
+    }
     const char *p = data.constData();
     const char *dataEnd = p + data.size();
     int lineNumber = 0;

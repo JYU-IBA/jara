@@ -15,7 +15,6 @@
 #ifndef JARA_TOFCALIBRATIONWINDOW_H
 #define JARA_TOFCALIBRATIONWINDOW_H
 
-#include <map>
 #include <vector>
 
 #include <QList>
@@ -26,6 +25,7 @@
 #include "tofedata.h"
 
 class CalibrationPlotWidget;
+struct MeasurementEvents;
 class Project;
 class QLabel;
 class QPushButton;
@@ -64,13 +64,6 @@ private slots:
     void applyCalibration();
 
 private:
-    struct LoadedData {
-        QString path;
-        bool loaded = false;
-        QString errorMessage;
-        std::vector<ToFEEvent> events;
-    };
-
     // A selection with an accepted edge
     struct CalibrationPoint {
         Measurement *measurement;
@@ -85,7 +78,8 @@ private:
     QWidget *createCalibrationPanel();
     QList<Measurement *> measurements() const; // Assigned to the detector, in project order
     Cut *currentCut() const; // nullptr when no selection is shown
-    const LoadedData &loadData(Measurement *measurement);
+    // The events of the measurement from the store. Only those of one measurement, the shown one, are kept in memory.
+    const MeasurementEvents &loadData(Measurement *measurement);
     void updateTree();
     void showSelection(Measurement *measurement, int cutId); // Fits the edge again
     void showFit();
@@ -94,7 +88,8 @@ private:
 
     Project *m_project;
     DetectorSettings *m_detector;
-    std::map<Measurement *, LoadedData> m_data;
+    Measurement *m_eventsOf = nullptr; // Whose events are used
+    bool m_eventsChanged = false; // The events of the shown measurement were reloaded, shown again on refresh
 
     // Shown selection
     Measurement *m_measurement = nullptr;

@@ -17,6 +17,7 @@
 #include "defaults.h"
 #include "elementdialog.h"
 #include "elements.h"
+#include "eventstore.h"
 #include "histogramwidget.h"
 #include "project.h"
 
@@ -43,30 +44,23 @@ const QString EditHint = QStringLiteral(
 
 }
 
-MeasurementView::MeasurementView(Measurement *measurement, QWidget *parent) : QWidget(parent), m_measurement(measurement) {
+MeasurementView::MeasurementView(EventStore &store, Measurement *measurement, QWidget *parent)
+    : QWidget(parent), m_measurement(measurement) {
     auto *layout = new QVBoxLayout(this);
 
-    QString errorMessage;
-    bool loaded = false;
-    if(measurement->path.isEmpty()) {
-        errorMessage = "The measurement has no data file.";
-    } else {
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        loaded = loadAscFile(measurement->path, m_events, errorMessage);
-        QApplication::restoreOverrideCursor();
-    }
-    if(!loaded) {
-        auto *label = new QLabel(QString("Could not load %1:\n%2").arg(measurement->path, errorMessage));
+    const MeasurementEvents &events = store.events(measurement, this);
+    if(!events.isLoaded()) {
+        auto *label = new QLabel(events.errorMessage);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
         layout->addWidget(label);
         return;
     }
 
-    auto *infoLabel = new QLabel(QString("%1 — %2 events").arg(measurement->path).arg(m_events.size()));
+    auto *infoLabel = new QLabel(QString("%1 — %2 events").arg(events.path).arg(events.list.size()));
     infoLabel->setTextInteractionFlags(Qt::TextSelectableByMouse);
     m_histogram = new HistogramWidget;
-    m_histogram->setEvents(&m_events);
+    m_histogram->setEvents(&events.list);
     m_histogram->setCuts(&measurement->cuts);
     m_statusLabel = new QLabel;
     m_statusLabel->setMinimumHeight(m_statusLabel->fontMetrics().height()); // Cursor info, or the hint of the mode
@@ -87,8 +81,9 @@ MeasurementView::MeasurementView(Measurement *measurement, QWidget *parent) : QW
     });
     connect(m_histogram, &HistogramWidget::polygonCompleted, this, &MeasurementView::polygonCompleted);
     connect(m_histogram, &HistogramWidget::cutClicked, this, [this](int index) { m_cutList->setCurrentRow(index); });
-    connect(m_histogram, &HistogramWidget::cutEdited, this, [this]() {
-        m_cutList->refresh(); // The event counts
+    connect(m_histogram, &HistogramWidget::cutEdited, this, [this](int index) {
+        m_measurement->cuts[index].events.reset(); // Counted again in the new polygon
+        m_cutList->refresh();
         emit modified();
     });
 }
@@ -132,7 +127,6 @@ QWidget *MeasurementView::createToolBar() {
 
 QWidget *MeasurementView::createCutPanel() {
     m_cutList = new CutList(m_measurement, true);
-    m_cutList->setEvents(m_events);
     // Copy and paste also work with the focus on the histogram
     addAction(m_cutList->copyAction());
     addAction(m_cutList->pasteAction());

@@ -23,6 +23,7 @@
 #include "split.h"
 #include "tofedata.h"
 
+class EventStore;
 class QLabel;
 class QListWidget;
 class QListWidgetItem;
@@ -30,13 +31,14 @@ class QSpinBox;
 class QTreeWidget;
 
 // Tab in the main work area showing a split analysis of a measurement: the counts of selections in parts with equal
-// counts of the measurement's reference, see split.h. Loads the measurement's data file when created. Counting is
-// quick, so the analysis is recalculated whenever the selections, the reference or the parts change.
+// counts of the measurement's reference, see split.h. Uses the measurement's events from the store, it is replaced by a
+// new view when they are reloaded. Counting is quick, so the analysis is recalculated whenever the selections, the
+// reference or the parts change.
 class SplitView : public QWidget {
     Q_OBJECT
 
 public:
-    SplitView(Measurement *measurement, SplitAnalysis *split, QWidget *parent = nullptr);
+    SplitView(EventStore &store, Measurement *measurement, SplitAnalysis *split, QWidget *parent = nullptr);
     Measurement *measurement() const { return m_measurement; }
     SplitAnalysis *split() const { return m_split; }
     QString title() const; // Measurement and analysis names
@@ -65,7 +67,8 @@ private:
 
     Measurement *m_measurement;
     SplitAnalysis *m_split;
-    std::vector<ToFEEvent> m_events;
+    // Of the store, valid while the view exists: it is replaced by a new view when they are reloaded
+    const std::vector<ToFEEvent> *m_events = nullptr;
     SplitInputs m_calculatedInputs;
     SplitResult m_result;
     SpectrumPlotWidget *m_plot = nullptr;

@@ -25,8 +25,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Samples and measurements can be dragged to another JaRA, where they are copied as when pasted: a measurement goes to
   the sample it is dropped on, or to a new sample.
 - Each measurement has a **Selections** item in the project tree. It opens a tab with the selections in a table
-  (colour, element, type, abundance correction, weight, dividing the measurement, vertices, ToF edge), where they can
-  be edited, removed, copied and pasted as in the list next to the histogram. The item can be copied and pasted or
+  (colour, element, type, number of events, abundance correction, weight, dividing the measurement, vertices, ToF
+  edge), where they can be edited, removed, copied and pasted as in the list next to the histogram. The item can be copied and pasted or
   dragged onto another measurement, also in another window or JaRA, to copy all selections. When the measurement has
   selections, the copied ones replace them (taking the place of selections of the same element and type in spectra,
   depth profiles and split analyses) or are added to them, as the user chooses. Pasting in a selection list asks too.
@@ -36,9 +36,18 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   samples and measurements dragged or copied between them. A project already open in another window is shown there,
   and is not saved over from another window. Making or opening a project when the window has one asks whether to do it in
   this window, after asking to save the changes, or in a new window. Quit closes all windows.
+- **Reload Data** in the context menu of a measurement reads its data file again, e.g. after it was changed outside
+  JaRA, and takes the checksum of the file as read, so that the change is not reported when the project is opened.
+  The open tabs of the measurement are replaced by new ones. Converting a coincidence file again over a measurement's
+  data file reloads it too.
 
 ### Changed
 
+- The data file of a measurement is read once and shared by the tabs and windows using it (histogram, spectra, depth
+  profiles, split analyses, calibrations), and freed when none of them is open. A changed file is not read again until
+  the data is reloaded.
+- The number of events in each selection is kept with the selection and saved in the project file. It is counted when
+  the measurement's data is in memory, and again only when the polygon or the data changes.
 - Import Event Data can write the converted files next to the coincidence files or in the project directory, and
   the name of each written file can be edited in the list.
 - The ToF and E ADCs can be set in the Import Event Data dialog, as the other coincidence parameters. They were set

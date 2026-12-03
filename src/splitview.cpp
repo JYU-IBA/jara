@@ -13,6 +13,7 @@
  */
 
 #include "splitview.h"
+#include "eventstore.h"
 #include "colorbutton.h"
 #include "project.h"
 #include "tableexport.h"
@@ -43,26 +44,19 @@ QString valueWithUncertainty(double value, double uncertainty) {
 }
 }
 
-SplitView::SplitView(Measurement *measurement, SplitAnalysis *split, QWidget *parent)
+SplitView::SplitView(EventStore &store, Measurement *measurement, SplitAnalysis *split, QWidget *parent)
     : QWidget(parent), m_measurement(measurement), m_split(split) {
     auto *layout = new QVBoxLayout(this);
 
-    QString errorMessage;
-    bool loaded = false;
-    if(measurement->path.isEmpty()) {
-        errorMessage = "The measurement has no data file.";
-    } else {
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        loaded = loadAscFile(measurement->path, m_events, errorMessage);
-        QApplication::restoreOverrideCursor();
-    }
-    if(!loaded) {
-        auto *label = new QLabel(QString("Could not load %1:\n%2").arg(measurement->path, errorMessage));
+    const MeasurementEvents &events = store.events(measurement, this);
+    if(!events.isLoaded()) {
+        auto *label = new QLabel(events.errorMessage);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
         layout->addWidget(label);
         return;
     }
+    m_events = &events.list;
 
     m_plot = new SpectrumPlotWidget;
     SpectrumPlotWidget::XAxis xAxis;
@@ -256,7 +250,7 @@ void SplitView::refresh() {
 void SplitView::recalculate() {
     QApplication::setOverrideCursor(Qt::WaitCursor);
     m_calculatedInputs = splitInputs(*m_measurement, *m_split);
-    m_result = calculateSplit(m_events, m_calculatedInputs);
+    m_result = calculateSplit(*m_events, m_calculatedInputs);
     QApplication::restoreOverrideCursor();
     m_errorLabel->setText(m_result.errorMessage);
     m_errorLabel->setVisible(!m_result.isValid());

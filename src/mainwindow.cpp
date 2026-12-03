@@ -22,6 +22,7 @@
 #include "reportview.h"
 #include "splitview.h"
 #include "energyspectrumview.h"
+#include "eventstore.h"
 #include "histogramwidget.h"
 #include "imageview.h"
 #include "measurementview.h"
@@ -236,6 +237,7 @@ QWidget *MainWindow::createProjectView() {
     connect(m_projectPanel, &ProjectPanel::sampleAboutToBeRemoved, this, &MainWindow::closeSampleTabs);
     connect(m_projectPanel, &ProjectPanel::measurementAboutToBeRemoved, this, &MainWindow::closeMeasurementTab);
     connect(m_projectPanel, &ProjectPanel::measurementOpenRequested, this, &MainWindow::openMeasurement);
+    connect(m_projectPanel, &ProjectPanel::dataReloadRequested, this, &MainWindow::reloadData);
     connect(m_projectPanel, &ProjectPanel::selectionsOpenRequested, this, &MainWindow::openSelections);
     connect(m_projectPanel, &ProjectPanel::measurementInfoOpenRequested, this, &MainWindow::openMeasurementInfo);
     connect(m_projectPanel, &ProjectPanel::measurementRenamed, this, &MainWindow::measurementRenamed);
@@ -525,6 +527,9 @@ void MainWindow::setProject(std::unique_ptr<Project> project) {
     closeCalibrations(nullptr);
     m_projectPanel->setProject(project.get());
     m_project = std::move(project);
+    if(m_project) {
+        connect(&m_project->events(), &EventStore::cutEventsCounted, this, &MainWindow::refreshCutEvents);
+    }
     m_stack->setCurrentIndex(m_project ? 1 : 0);
     updateWindowState();
 }
@@ -867,6 +872,8 @@ void MainWindow::closeProject() {
 void MainWindow::projectModified() {
     m_project->setModified(true);
     updateWindowState();
+    // Selections added or edited, and those of measurements whose events were read, get their counts
+    m_project->events().countCutEvents();
     // Measurements may have been assigned to other settings, renamed, added or removed. Selections or the ToF
     // calibration of spectra may have changed.
     for(QWidget *page : tabPages()) {
@@ -957,11 +964,113 @@ void MainWindow::newTab() {
     m_tabs->activateTab(m_tabs->addTab(new EmptyTab, "New Tab"));
 }
 
+MeasurementView *MainWindow::createMeasurementView(Measurement *measurement) {
+    auto *view = new MeasurementView(m_project->events(), measurement);
+    connect(view, &MeasurementView::modified, this, &MainWindow::projectModified);
+    return view;
+}
+
+EnergySpectrumView *MainWindow::createSpectrumView(Measurement *measurement, EnergySpectrum *spectrum) {
+    auto *view = new EnergySpectrumView(m_project->events(), measurement, spectrum);
+    connect(view, &EnergySpectrumView::modified, this, &MainWindow::projectModified);
+    connect(view, &EnergySpectrumView::titleChanged, this, [this, view]() { updateSpectrumTitle(view); });
+    return view;
+}
+
+DepthProfileView *MainWindow::createDepthProfileView(Measurement *measurement, DepthProfile *profile) {
+    auto *view = new DepthProfileView(m_project->events(), measurement, profile);
+    connect(view, &DepthProfileView::modified, this, &MainWindow::projectModified);
+    connect(view, &DepthProfileView::titleChanged, this, [this, view]() { updateDepthProfileTitle(view); });
+    return view;
+}
+
+SplitView *MainWindow::createSplitView(Measurement *measurement, SplitAnalysis *split) {
+    auto *view = new SplitView(m_project->events(), measurement, split);
+    connect(view, &SplitView::modified, this, &MainWindow::projectModified);
+    return view;
+}
+
+void MainWindow::refreshCutEvents(Measurement *measurement) {
+    if(auto *view = findView<SelectionsView>([measurement](SelectionsView *view) { return view->measurement() == measurement; })) {
+        view->refresh();
+    }
+    if(auto *view = findView<MeasurementView>([measurement](MeasurementView *view) { return view->measurement() == measurement; })) {
+        view->refreshCuts();
+    }
+}
+
+void MainWindow::reloadData(Measurement *measurement) {
+    // The views using the events are closed first, so that the old and the new events are not in memory together.
+    // Placeholders keep their places in the tabs.
+    struct Replaced {
+        QWidget *placeholder;
+        QString title;
+        QString toolTip;
+        bool current;
+        std::function<QWidget *()> create;
+    };
+    QList<Replaced> replaced;
+    auto replace = [this, &replaced](QWidget *view, std::function<QWidget *()> create) {
+        const auto [tabs, index] = findTab(view);
+        if(!tabs) {
+            return;
+        }
+        Replaced r{new QWidget, tabs->tabText(index), tabs->tabToolTip(index), tabs->currentIndex() == index, std::move(create)};
+        tabs->insertTab(index, r.placeholder, r.title);
+        tabs->removeTab(index + 1);
+        delete view;
+        replaced.append(r);
+    };
+    if(auto *view = findView<MeasurementView>([measurement](MeasurementView *view) { return view->measurement() == measurement; })) {
+        replace(view, [this, measurement]() { return createMeasurementView(measurement); });
+    }
+    for(const auto &spectrum : measurement->spectra) {
+        EnergySpectrum *s = spectrum.get();
+        if(auto *view = findView<EnergySpectrumView>([s](EnergySpectrumView *view) { return view->spectrum() == s; })) {
+            replace(view, [this, measurement, s]() { return createSpectrumView(measurement, s); });
+        }
+    }
+    for(const auto &profile : measurement->depthProfiles) {
+        DepthProfile *p = profile.get();
+        if(auto *view = findView<DepthProfileView>([p](DepthProfileView *view) { return view->profile() == p; })) {
+            replace(view, [this, measurement, p]() { return createDepthProfileView(measurement, p); });
+        }
+    }
+    for(const auto &split : measurement->splitAnalyses) {
+        SplitAnalysis *s = split.get();
+        if(auto *view = findView<SplitView>([s](SplitView *view) { return view->split() == s; })) {
+            replace(view, [this, measurement, s]() { return createSplitView(measurement, s); });
+        }
+    }
+
+    // Read once: the calibration windows let go of the old events, this window holds the new ones for the new views
+    EventStore &store = m_project->events();
+    store.reload(measurement, this);
+
+    for(const Replaced &r : replaced) {
+        const auto [tabs, index] = findTab(r.placeholder);
+        if(!tabs) {
+            continue;
+        }
+        QWidget *view = r.create();
+        tabs->insertTab(index, view, r.title);
+        tabs->setTabToolTip(index, r.toolTip);
+        tabs->removeTab(index + 1);
+        delete r.placeholder;
+        if(r.current) {
+            tabs->setCurrentIndex(index);
+        }
+    }
+    store.release(measurement, this); // Freed when no view uses them
+    // The checksum, and the counts when the file had changed, are those of the new events. The calibration windows show
+    // them.
+    projectModified();
+}
+
 void MainWindow::openMeasurement(Measurement *measurement) {
     auto *view = findView<MeasurementView>([measurement](MeasurementView *view) { return view->measurement() == measurement; });
     if(!view) {
-        view = new MeasurementView(measurement);
-        connect(view, &MeasurementView::modified, this, &MainWindow::projectModified);
+        view = createMeasurementView(measurement);
     }
     showTab(view, histogramTitle(measurement), measurement->path);
 }
@@ -973,7 +1082,7 @@ QString MainWindow::histogramTitle(const Measurement *measurement) {
 void MainWindow::openSelections(Measurement *measurement) {
     auto *view = findView<SelectionsView>([measurement](SelectionsView *view) { return view->measurement() == measurement; });
     if(!view) {
-        view = new SelectionsView(measurement);
+        view = new SelectionsView(m_project->events(), measurement);
         connect(view, &SelectionsView::modified, this, &MainWindow::projectModified);
     }
     showTab(view, selectionsTitle(measurement), measurement->path);
@@ -1024,9 +1133,7 @@ void MainWindow::openMeasurementInfo(Measurement *measurement) {
 void MainWindow::openSpectrum(Measurement *measurement, EnergySpectrum *spectrum) {
     auto *view = findView<EnergySpectrumView>([spectrum](EnergySpectrumView *view) { return view->spectrum() == spectrum; });
     if(!view) {
-        view = new EnergySpectrumView(measurement, spectrum);
-        connect(view, &EnergySpectrumView::modified, this, &MainWindow::projectModified);
-        connect(view, &EnergySpectrumView::titleChanged, this, [this, view]() { updateSpectrumTitle(view); });
+        view = createSpectrumView(measurement, spectrum);
     }
     showTab(view, view->title(), measurement->path);
 }
@@ -1034,9 +1141,7 @@ void MainWindow::openSpectrum(Measurement *measurement, EnergySpectrum *spectrum
 void MainWindow::openDepthProfile(Measurement *measurement, DepthProfile *profile) {
     auto *view = findView<DepthProfileView>([profile](DepthProfileView *view) { return view->profile() == profile; });
     if(!view) {
-        view = new DepthProfileView(measurement, profile);
-        connect(view, &DepthProfileView::modified, this, &MainWindow::projectModified);
-        connect(view, &DepthProfileView::titleChanged, this, [this, view]() { updateDepthProfileTitle(view); });
+        view = createDepthProfileView(measurement, profile);
     }
     showTab(view, view->title(), measurement->path);
 }
@@ -1044,8 +1149,7 @@ void MainWindow::openDepthProfile(Measurement *measurement, DepthProfile *profil
 void MainWindow::openSplit(Measurement *measurement, SplitAnalysis *split) {
     auto *view = findView<SplitView>([split](SplitView *view) { return view->split() == split; });
     if(!view) {
-        view = new SplitView(measurement, split);
-        connect(view, &SplitView::modified, this, &MainWindow::projectModified);
+        view = createSplitView(measurement, split);
     }
     showTab(view, view->title(), measurement->path);
 }

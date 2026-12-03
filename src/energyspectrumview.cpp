@@ -13,6 +13,7 @@
  */
 
 #include "energyspectrumview.h"
+#include "eventstore.h"
 #include "colorbutton.h"
 #include "elements.h"
 #include "project.h"
@@ -36,26 +37,19 @@ namespace {
 constexpr int CutIdRole = Qt::UserRole;
 }
 
-EnergySpectrumView::EnergySpectrumView(Measurement *measurement, EnergySpectrum *spectrum, QWidget *parent)
+EnergySpectrumView::EnergySpectrumView(EventStore &store, Measurement *measurement, EnergySpectrum *spectrum, QWidget *parent)
     : QWidget(parent), m_measurement(measurement), m_spectrum(spectrum) {
     auto *layout = new QVBoxLayout(this);
 
-    QString errorMessage;
-    bool loaded = false;
-    if(measurement->path.isEmpty()) {
-        errorMessage = "The measurement has no data file.";
-    } else {
-        QApplication::setOverrideCursor(Qt::WaitCursor);
-        loaded = loadAscFile(measurement->path, m_events, errorMessage);
-        QApplication::restoreOverrideCursor();
-    }
-    if(!loaded) {
-        auto *label = new QLabel(QString("Could not load %1:\n%2").arg(measurement->path, errorMessage));
+    const MeasurementEvents &events = store.events(measurement, this);
+    if(!events.isLoaded()) {
+        auto *label = new QLabel(events.errorMessage);
         label->setAlignment(Qt::AlignCenter);
         label->setWordWrap(true);
         layout->addWidget(label);
         return;
     }
+    m_events = &events.list;
 
     m_plot = new SpectrumPlotWidget;
     m_plot->setLegendCorner(legendCorner(m_spectrum->legendPosition));
@@ -182,7 +176,7 @@ QWidget *EnergySpectrumView::createSelectionPanel() {
     layout->setContentsMargins(0, 0, 0, 0);
     layout->addWidget(new QLabel("Selections"));
     layout->addWidget(m_selectionList);
-    m_rangeWidget = new MeasurementRangeWidget(&m_events, m_measurement);
+    m_rangeWidget = new MeasurementRangeWidget(m_events, m_measurement);
     m_rangeWidget->setRange(m_spectrum->rangeMin, m_spectrum->rangeMax);
     layout->addWidget(new QLabel("Part of the measurement"));
     layout->addWidget(m_rangeWidget);
@@ -234,7 +228,7 @@ void EnergySpectrumView::recalculate() {
                                                         : SpectrumPlotWidget::ViewChange::KeepEnergyRange;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     m_calculatedInputs = energySpectrumInputs(*m_measurement, *m_spectrum);
-    m_result = calculateEnergySpectrum(m_events, m_calculatedInputs);
+    m_result = calculateEnergySpectrum(*m_events, m_calculatedInputs);
     QApplication::restoreOverrideCursor();
     m_errorLabel->setText(m_result.errorMessage);
     m_errorLabel->setVisible(!m_result.isValid());

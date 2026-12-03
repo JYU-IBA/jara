@@ -39,11 +39,15 @@ the measurement in split analyses and in the ranges of spectra and profiles; it 
 ## The Selections tab
 
 **Selections** under a measurement in the project tree opens a tab with its selections in a table: colour, element or
-isotope, type, the abundance correction of an isotope that represents its natural element, the additional weight,
-whether it divides the measurement, the number of vertices and the ToF edge accepted in the
-[ToF calibration](tof-calibration.md). The data file is not read, so event counts are only shown next to the
-histogram. The context menu is the same as in the list next to the histogram: properties (also with a double-click),
-colour, type, removing, copying and pasting. Changes show in the histogram and the other tabs right away.
+isotope, type, the number of events in it, the abundance correction of an isotope that represents its natural element,
+the additional weight, whether it divides the measurement, the number of vertices and the ToF edge accepted in the
+[ToF calibration](tof-calibration.md). The events of a selection are counted once and again only when the selection's
+polygon or the data changes: editing the polygon, copying the selection to another measurement, **Reload Data**, or a
+data file found changed when the project is opened. Selections without a count are counted when the tab shows them,
+reading the data file if it is not in memory already and freeing it after. When the file cannot be read, the count
+stays empty until **Reload Data**. The counts are saved with the selections in the project file. The context menu is
+the same as in the list next to the histogram: properties (also with a double-click), colour, type, removing, copying
+and pasting. Changes show in the histogram and the other tabs right away.
 
 ## Copying selections
 

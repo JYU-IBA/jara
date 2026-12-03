@@ -35,7 +35,9 @@ struct ToFEEvent {
 // Reads an N-column ASCII event file. The first two columns are ToF and E in channels, the third is the timing when
 // there is one, further columns are ignored.
 // Empty lines and lines starting with '#' are skipped.
-bool loadAscFile(const QString &fileName, std::vector<ToFEEvent> &events, QString &errorMessage);
+// With sha256, also the SHA-256 checksum of the file (hex) from the same read.
+bool loadAscFile(const QString &fileName, std::vector<ToFEEvent> &events, QString &errorMessage,
+                 QString *sha256 = nullptr);
 
 // Calls f for every event inside the polygon, ToF and E in channels
 template<typename F> void forEachEventIn(std::span<const ToFEEvent> events, const QList<QPointF> &points, F f) {

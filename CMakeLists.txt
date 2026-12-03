@@ -29,6 +29,8 @@ add_executable(jara
         src/measurementview.h
         src/cutlist.cpp
         src/cutlist.h
+        src/eventstore.cpp
+        src/eventstore.h
         src/selectionsview.cpp
         src/selectionsview.h
         src/energyspectrum.cpp

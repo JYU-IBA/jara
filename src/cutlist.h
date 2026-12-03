@@ -15,14 +15,11 @@
 #ifndef JARA_CUTLIST_H
 #define JARA_CUTLIST_H
 
-#include <span>
-
 #include <QHash>
 #include <QList>
 #include <QTreeWidget>
 
 #include "project.h"
-#include "tofedata.h"
 
 class QAction;
 
@@ -48,14 +45,12 @@ QList<int> addCopiedCuts(QWidget *parent, Measurement &measurement, const Copied
 
 // The selections of a measurement, with a context menu to change their properties, remove, copy and paste them.
 // Compact: one column with the label and the event count, as next to the ToF-E histogram. Otherwise each property in
-// its own column.
+// its own column. The event counts are those kept with the selections, see EventStore.
 class CutList : public QTreeWidget {
     Q_OBJECT
 
 public:
     CutList(Measurement *measurement, bool compact, QWidget *parent = nullptr);
-    // Event counts are shown when the events are known. Not owned, must stay valid.
-    void setEvents(std::span<const ToFEEvent> events);
     void refresh(); // After the selections changed elsewhere, the current and selected ones stay so by id
     // Sorts the selections after they were added or their elements changed and makes the given ones current and
     // selected
@@ -89,10 +84,6 @@ private:
 
     Measurement *m_measurement;
     bool m_compact;
-    std::span<const ToFEEvent> m_events;
-    bool m_hasEvents = false;
-    // Event counts by cut id with the polygon they were counted in, counted again only when the polygon changes
-    QHash<int, std::pair<QList<QPointF>, qsizetype>> m_counts;
     QAction *m_copyAction;
     QAction *m_pasteAction;
 };

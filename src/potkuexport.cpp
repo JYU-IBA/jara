@@ -34,6 +34,7 @@
 #include "defaults.h"
 #include "depthprofile.h"
 #include "elements.h"
+#include "eventstore.h"
 #include "project.h"
 #include "tofedata.h"
 #include "units.h"
@@ -543,6 +544,14 @@ bool exportPotkuProject(Project &project, const QString &fileName, QStringList &
     }
 
     std::optional<PotkuSettings> defaults; // Of the first measurement exported
+    // Uses the events of one measurement at a time, which are freed after unless they are used elsewhere
+    QObject eventUser;
+    struct UsedEvents {
+        EventStore &store;
+        Measurement *measurement;
+        QObject *user;
+        ~UsedEvents() { store.release(measurement, user); }
+    };
     for(size_t s = 0; s < project.sampleCount(); s++) {
         const Sample *sample = project.sample(s);
         const QString sampleDirectory =
@@ -553,13 +562,13 @@ bool exportPotkuProject(Project &project, const QString &fileName, QStringList &
         int serial = 0;
         for(const auto &measurement : sample->measurements) {
             const QString where = QString("%1 / %2").arg(sample->name, measurement->name);
-            std::vector<ToFEEvent> events;
-            QString readError;
-            if(!loadAscFile(measurement->path, events, readError)) {
-                warnings.append(QString("%1 is left out, its data file %2 cannot be read: %3")
-                                        .arg(where, measurement->path, readError));
+            const UsedEvents used{project.events(), measurement.get(), &eventUser};
+            const MeasurementEvents &data = used.store.events(measurement.get(), &eventUser);
+            if(!data.isLoaded()) {
+                warnings.append(QString("%1 is left out: %2").arg(where, data.errorMessage));
                 continue;
             }
+            const std::vector<ToFEEvent> &events = data.list;
             serial++;
             const QString name = safeName(measurement->name, QStringLiteral("measurement"));
             const QString directory = sampleDirectory + QString("Measurement_%1-%2/").arg(serial, 2, 10, QChar('0')).arg(name);

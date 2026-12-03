@@ -16,6 +16,7 @@
 #include "formlayout.h"
 #include "colorbutton.h"
 #include "defaults.h"
+#include "eventstore.h"
 #include "histogramwidget.h"
 #include "project.h"
 #include "spectrumplotwidget.h"
@@ -71,6 +72,9 @@ QVariant measurementData(Measurement *measurement) {
 
 AngleCalibrationWindow::AngleCalibrationWindow(Project *project, DetectorSettings *detector, QWidget *parent)
     : QWidget(parent, Qt::Window), m_project(project), m_detector(detector), m_fitMin(NaN), m_fitMax(NaN) {
+    connect(&project->events(), &EventStore::eventsChanged, this, [this](Measurement *measurement) {
+        m_eventsChanged = m_eventsChanged || m_checked.contains(measurement);
+    });
     m_list = new QListWidget;
     m_list->setToolTip("The events of the checked measurements are used together");
     m_edgeCombo = new QComboBox;
@@ -298,37 +302,9 @@ QList<Measurement *> AngleCalibrationWindow::measurements() const {
     return result;
 }
 
-const AngleCalibrationWindow::LoadedData &AngleCalibrationWindow::loadData(Measurement *measurement) {
-    LoadedData &data = m_data[measurement];
-    if(data.loaded && data.path == measurement->path) {
-        return data;
-    }
-    data = LoadedData{measurement->path};
-    if(measurement->path.isEmpty()) {
-        data.errorMessage = QStringLiteral("The measurement has no data file.");
-        return data;
-    }
-    QApplication::setOverrideCursor(Qt::WaitCursor);
-    data.loaded = loadAscFile(measurement->path, data.events, data.errorMessage);
-    QApplication::restoreOverrideCursor();
-    if(!data.loaded) {
-        data.errorMessage = QString("Could not load %1: %2").arg(measurement->path, data.errorMessage);
-        return data;
-    }
-    data.withTiming = static_cast<size_t>(std::count_if(data.events.begin(), data.events.end(),
-                                                        [](const ToFEEvent &event) { return std::isfinite(event.timing); }));
-    if(data.withTiming == 0) {
-        data.errorMessage = QStringLiteral("The data file has no timing column (the third column).");
-    }
-    return data;
-}
-
 void AngleCalibrationWindow::refresh() {
     setWindowTitle(QString("Angle Calibration — %1").arg(nameOrUnnamed(m_detector->name)));
     const QList<Measurement *> current = measurements();
-    std::erase_if(m_data, [&current](const auto &entry) {
-        return !current.contains(entry.first) || entry.second.path != entry.first->path;
-    });
     m_checked.removeIf([&current](Measurement *measurement) { return !current.contains(measurement); });
     updateList();
     // The events are collected again only when the checked measurements or their files have changed
@@ -336,7 +312,7 @@ void AngleCalibrationWindow::refresh() {
     for(const Measurement *measurement : m_checked) {
         collected.append(measurement->path);
     }
-    if(collected != m_collectedPaths || m_checked.size() != m_collectedCount) {
+    if(collected != m_collectedPaths || m_checked.size() != m_collectedCount || m_eventsChanged) {
         collectEvents();
     } else {
         updateResults();
@@ -396,18 +372,25 @@ void AngleCalibrationWindow::collectEvents() {
     m_events.clear();
     m_collectedPaths.clear();
     m_collectedCount = m_checked.size();
+    m_eventsChanged = false;
     QStringList problems;
+    EventStore &store = m_project->events();
     for(Measurement *measurement : m_checked) {
         m_collectedPaths.append(measurement->path);
-        const LoadedData &data = loadData(measurement);
-        if(!data.errorMessage.isEmpty()) {
-            problems.append(QString("%1: %2").arg(nameOrUnnamed(measurement->name), data.errorMessage));
-        }
-        for(const ToFEEvent &event : data.events) {
+        const MeasurementEvents &data = store.events(measurement, this);
+        size_t withTiming = 0;
+        for(const ToFEEvent &event : data.list) {
             if(std::isfinite(event.timing)) {
                 m_events.push_back(event);
+                withTiming++;
             }
         }
+        if(!data.isLoaded()) {
+            problems.append(QString("%1: %2").arg(nameOrUnnamed(measurement->name), data.errorMessage));
+        } else if(withTiming == 0) {
+            problems.append(QString("%1: The data file has no timing column (the third column).").arg(nameOrUnnamed(measurement->name)));
+        }
+        store.release(measurement, this); // Freed unless used elsewhere, the events with timing are kept here
     }
     m_list->setToolTip(problems.isEmpty() ? QStringLiteral("The events of the checked measurements are used together")
                                           : problems.join('\n'));

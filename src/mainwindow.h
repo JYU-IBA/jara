@@ -27,6 +27,7 @@ class SplitView;
 class ReportView;
 class DetachableTabWidget;
 class EnergySpectrumView;
+class MeasurementView;
 class ProjectPanel;
 class QMenu;
 class QMenuBar;
@@ -80,6 +81,8 @@ private slots:
     void measurementRenamed(Measurement *measurement);
     void closeSampleTabs(Sample *sample);
     void closeMeasurementTab(Measurement *measurement);
+    // Reads the measurement's data file again: the views using its events are replaced by new ones, in their tabs
+    void reloadData(Measurement *measurement);
     void about();
     void openRecentFile(const QString &fileName);
     void clearRecentFiles();
@@ -110,6 +113,12 @@ private:
     void closeTab(QWidget *page); // Wherever it is
     void showTab(QWidget *page, const QString &title, const QString &toolTip); // Opened in the main window
     void connectSettingsView(SettingsView *view);
+    // Views of a measurement's events, connected to this window
+    MeasurementView *createMeasurementView(Measurement *measurement);
+    EnergySpectrumView *createSpectrumView(Measurement *measurement, EnergySpectrum *spectrum);
+    DepthProfileView *createDepthProfileView(Measurement *measurement, DepthProfile *profile);
+    SplitView *createSplitView(Measurement *measurement, SplitAnalysis *split);
+    void refreshCutEvents(Measurement *measurement); // The views showing the event counts of its selections
     // And depth profiles when their tabs are shown, after settings they depend on were edited
     void recalculateStaleSpectra();
     void closeCalibrations(const DetectorSettings *detector); // The ToF and angle calibrations, nullptr closes all

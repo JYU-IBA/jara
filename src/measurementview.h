@@ -15,25 +15,24 @@
 #ifndef JARA_MEASUREMENTVIEW_H
 #define JARA_MEASUREMENTVIEW_H
 
-#include <vector>
-
 #include <QList>
 #include <QPointF>
 #include <QWidget>
 
 #include "project.h"
-#include "tofedata.h"
 
 class CutList;
+class EventStore;
 class HistogramWidget;
 class QLabel;
 
-// Tab in the main work area where a measurement is worked with. Loads the measurement's data file when created.
+// Tab in the main work area where a measurement is worked with. Uses the measurement's events from the store while it
+// exists, it is replaced by a new view when they are reloaded.
 class MeasurementView : public QWidget {
     Q_OBJECT
 
 public:
-    explicit MeasurementView(Measurement *measurement, QWidget *parent = nullptr);
+    MeasurementView(EventStore &store, Measurement *measurement, QWidget *parent = nullptr);
     Measurement *measurement() const { return m_measurement; }
 
 signals:
@@ -50,7 +49,6 @@ private:
     QWidget *createCutPanel();
 
     Measurement *m_measurement;
-    std::vector<ToFEEvent> m_events;
     HistogramWidget *m_histogram = nullptr;
     CutList *m_cutList = nullptr;
     QLabel *m_statusLabel = nullptr;

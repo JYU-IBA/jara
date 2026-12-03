@@ -24,6 +24,7 @@
 #include "spectrumplotwidget.h"
 #include "tofedata.h"
 
+class EventStore;
 class MeasurementRangeWidget;
 class QCheckBox;
 class QDialog;
@@ -41,8 +42,8 @@ class QTimer;
 class QTreeWidget;
 class QTreeWidgetItem;
 
-// Tab in the main work area showing a depth profile of a measurement. Loads the measurement's data file when created
-// and iterates the profile, updating the plot after each iteration, until it converges or the maximum number of
+// Tab in the main work area showing a depth profile of a measurement. Uses the measurement's events from the store,
+// it is replaced by a new view when they are reloaded. Iterates the profile, updating the plot after each iteration, until it converges or the maximum number of
 // iterations from the preferences is reached. The user can continue iterating. Changes of the calculation made here
 // start the iterations again, changes of the binning, normalization and averages only update the profile. Changes
 // made elsewhere, to the selections or the settings, mark the profile as out of date until it is recalculated. A
@@ -51,7 +52,7 @@ class DepthProfileView : public QWidget {
     Q_OBJECT
 
 public:
-    DepthProfileView(Measurement *measurement, DepthProfile *profile, QWidget *parent = nullptr);
+    DepthProfileView(EventStore &store, Measurement *measurement, DepthProfile *profile, QWidget *parent = nullptr);
     Measurement *measurement() const { return m_measurement; }
     DepthProfile *profile() const { return m_profile; }
     QString title() const; // Measurement and profile names, marked when out of date
@@ -120,7 +121,8 @@ private:
 
     Measurement *m_measurement;
     DepthProfile *m_profile;
-    std::vector<ToFEEvent> m_events;
+    // Of the store, valid while the view exists: it is replaced by a new view when they are reloaded
+    const std::vector<ToFEEvent> *m_events = nullptr;
     DepthProfileInputs m_calculatedInputs;
     std::unique_ptr<DepthProfileCalculation> m_calculation;
     DepthProfileResult m_result;
