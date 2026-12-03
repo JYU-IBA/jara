@@ -22,6 +22,8 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 - Samples and measurements can be copied and pasted with Copy and Paste (Ctrl+C, Ctrl+V) in the project tree,
   within a project or to another JaRA: a pasted sample becomes a new sample, a pasted measurement is added to the current
   sample. Their analyses come along, and the settings they use unless the same settings are already in the project.
+- Samples and measurements can be dragged to another JaRA, where they are copied as when pasted: a measurement goes to
+  the sample it is dropped on, or to a new sample.
 
 ### Changed
 

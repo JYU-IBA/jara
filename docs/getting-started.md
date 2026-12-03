@@ -50,6 +50,9 @@ the project.
   measurement keeps its selections, energy spectra, depth profiles and split analyses, and refers to the same data
   file. The settings it uses come along: settings that are already in the project, the same by name and values, are
   used as they are, others are added.
+- Samples and measurements can also be dragged to another JaRA with another project open. They are copied as when
+  pasted: a sample becomes a new sample, a measurement is added to the sample it is dropped on, or to a new sample when
+  dropped elsewhere. Within a project, a dragged measurement moves to the sample it is dropped on.
 
 A measurement shows its name, description and data file, and the experimental, detector
 and physics settings assigned to it, see [Settings](settings.md). The tab also shows the beam, the angles and the exit

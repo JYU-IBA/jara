@@ -220,6 +220,11 @@ void renumberChildren(QTreeWidgetItem *parent, NodeType type) {
 const QString MeasurementMimeType = QStringLiteral("application/x-jara-measurement");
 const QString DepthProfileMimeType = QStringLiteral("application/x-jara-depth-profile");
 const QString FileMimeType = QStringLiteral("application/x-jara-attached-file");
+// Dragged samples and measurements also carry a copy of themselves as copied to the clipboard (see
+// sampleClipboardJson()) and their project, so that a drop on another project, in another window or another JaRA,
+// imports the copy, while a drop on their own project moves them.
+const QString ProjectJsonMimeType = QStringLiteral("application/x-jara-project+json");
+const QString SourceProjectMimeType = QStringLiteral("application/x-jara-source-project");
 
 QByteArray dragData(const void *object) {
     return QByteArray::number(QCoreApplication::applicationPid()) + ' ' + QByteArray::number(reinterpret_cast<quintptr>(object));
@@ -242,6 +247,8 @@ public:
     // A left click on an item, not on its expand arrow, or a middle click. New tab with Ctrl/Cmd or the middle button.
     std::function<void(QTreeWidgetItem *, bool newTab)> clicked;
     std::function<const AttachedFile *(QTreeWidgetItem *)> fileOf; // Of a file item, for dragging it
+    // Adds the copy of a dragged sample or measurement and its project, see ProjectJsonMimeType
+    std::function<void(QTreeWidgetItem *, QMimeData *)> addCopy;
 
 protected:
     // Return or Enter opens the current item and F2 renames it, the same on all platforms (on macOS Qt would rename
@@ -288,14 +295,19 @@ protected:
             mimeData->setData(FileMimeType, dragData(fileOf(item)));
         } else if(nodeType(item) == MeasurementNode || profile) {
             mimeData->setData(profile ? DepthProfileMimeType : MeasurementMimeType, dragData(objectOf(item)));
-        } else {
+        } else if(nodeType(item) != SampleNode) {
             delete mimeData;
             return;
+        }
+        if((nodeType(item) == SampleNode || nodeType(item) == MeasurementNode) && addCopy) {
+            addCopy(item, mimeData);
         }
         auto *drag = new QDrag(this);
         drag->setMimeData(mimeData);
         drag->setPixmap(item->icon(0).pixmap(16));
-        drag->exec(profile ? Qt::CopyAction : Qt::MoveAction);
+        // Moved within the project, copied to another
+        const bool canMove = nodeType(item) == MeasurementNode || nodeType(item) == FileNode;
+        drag->exec(canMove ? Qt::MoveAction | Qt::CopyAction : Qt::CopyAction, canMove ? Qt::MoveAction : Qt::CopyAction);
     }
 
 private:
@@ -409,6 +421,13 @@ ProjectPanel::ProjectPanel(QWidget *parent) : QWidget(parent) {
     // Items open with a click or Enter, files other than images outside JaRA with a double click
     tree->clicked = [this](QTreeWidgetItem *item, bool newTab) { openItem(item, newTab); };
     tree->fileOf = [this](QTreeWidgetItem *item) { return &filesOf(item).at(nodeIndex(item)); };
+    tree->addCopy = [this](QTreeWidgetItem *item, QMimeData *mimeData) {
+        m_tree->setCurrentItem(item);
+        Sample *sample = currentSample();
+        mimeData->setData(ProjectJsonMimeType, sampleClipboardJson(*sample, nodeType(item) == MeasurementNode
+                                                                                ? currentMeasurement() : nullptr));
+        mimeData->setData(SourceProjectMimeType, dragData(m_project));
+    };
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
         if(nodeType(item) == FileNode && !isImageFile(filesOf(item)[nodeIndex(item)].path)) {
             m_tree->setCurrentItem(item);
@@ -490,8 +509,7 @@ QTreeWidgetItem *ProjectPanel::createPhysicsItem(const PhysicsSettings &physics)
 }
 
 QTreeWidgetItem *ProjectPanel::createSampleItem(const Sample &sample) {
-    auto *item = new QTreeWidgetItem({displayName(sample.name)});
-    item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled);
+    auto *item = new QTreeWidgetItem({displayName(sample.name)}); // Can be dragged to another project
     item->setData(0, TypeRole, SampleNode);
     item->setData(0, ObjectRole, QVariant::fromValue(reinterpret_cast<quintptr>(&sample)));
     item->setIcon(0, style()->standardIcon(QStyle::SP_DirIcon));
@@ -970,7 +988,11 @@ std::unique_ptr<Project> ProjectPanel::projectInClipboard(bool *copiedMeasuremen
     if(!mimeData) {
         return nullptr;
     }
-    const QByteArray data = mimeData->hasFormat(JsonMimeType) ? mimeData->data(JsonMimeType) : mimeData->text().toUtf8();
+    return copiedProject(mimeData->hasFormat(JsonMimeType) ? mimeData->data(JsonMimeType) : mimeData->text().toUtf8(),
+                         copiedMeasurements);
+}
+
+std::unique_ptr<Project> ProjectPanel::copiedProject(const QByteArray &data, bool *copiedMeasurements) const {
     if(QJsonDocument::fromJson(data).object()["format"].toString() != "jara-project") {
         return nullptr;
     }
@@ -1217,6 +1239,15 @@ bool ProjectPanel::eventFilter(QObject *watched, QEvent *event) {
        && (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop)) {
         auto *dropEvent = static_cast<QDropEvent *>(event);
         const int sampleIndex = sampleIndexOf(m_tree->itemAt(dropEvent->position().toPoint()));
+        if(dropEvent->mimeData()->hasFormat(ProjectJsonMimeType)
+           && draggedObject(dropEvent->mimeData(), SourceProjectMimeType) != m_project) {
+            handleCopyDrag(dropEvent, sampleIndex);
+            return true;
+        }
+        if(dropEvent->mimeData()->hasFormat(ProjectJsonMimeType) && !dropEvent->mimeData()->hasFormat(MeasurementMimeType)) {
+            dropEvent->ignore(); // A sample of this project, which is already here
+            return true;
+        }
         if(dropEvent->mimeData()->hasFormat(MeasurementMimeType)) {
             handleMeasurementDrag(dropEvent, sampleIndex);
             return true;
@@ -1256,6 +1287,27 @@ bool ProjectPanel::eventFilter(QObject *watched, QEvent *event) {
         return true;
     }
     return QWidget::eventFilter(watched, event);
+}
+
+void ProjectPanel::handleCopyDrag(QDropEvent *event, int targetSample) {
+    // A sample or measurement of another project, imported as when pasted. A measurement goes to the sample it is
+    // dropped on, or to a new sample, a sample becomes a new sample.
+    if(!m_project) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    if(event->type() == QEvent::Drop) {
+        const QByteArray data = event->mimeData()->data(ProjectJsonMimeType);
+        // Imported after the drag has finished, so that the source is not kept waiting
+        QTimer::singleShot(0, this, [this, data, targetSample]() {
+            bool copiedMeasurements = false;
+            if(std::unique_ptr<Project> source = copiedProject(data, &copiedMeasurements)) {
+                importItems(*source, [](const void *) { return true; }, copiedMeasurements ? targetSample : -1, true);
+            }
+        });
+    }
 }
 
 void ProjectPanel::handleMeasurementDrag(QDropEvent *event, int targetSample) {

@@ -174,6 +174,8 @@ private:
     static SettingsCollection settingsInClipboard();
     // The project of copied samples or measurements in the clipboard, nullptr when there are none
     std::unique_ptr<Project> projectInClipboard(bool *copiedMeasurements = nullptr) const;
+    // The project of copied samples or measurements in JSON as copied, nullptr when it is not one
+    std::unique_ptr<Project> copiedProject(const QByteArray &data, bool *copiedMeasurements = nullptr) const;
     QTreeWidgetItem *measurementItem(const Measurement *measurement) const;
     void sortSamples();
     // Adds measurements without updating the tree. A file already measured in the sample is not added again, the
@@ -186,6 +188,7 @@ private:
     // already in the project, also by name, are not added again but used.
     void importItems(Project &source, const std::function<bool(const void *)> &isSelected, int targetSample,
                      bool reuseIdenticalSettings);
+    void handleCopyDrag(QDropEvent *event, int targetSample); // From another project
     void handleMeasurementDrag(QDropEvent *event, int targetSample);
     void handleDepthProfileDrag(QDropEvent *event, QTreeWidgetItem *target);
     void copyDepthProfile(const DepthProfile *profile, Measurement *target);
