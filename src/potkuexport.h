@@ -21,12 +21,16 @@
 class Project;
 
 // Writes the project as a Potku project (a request, NAME.potku/NAME.request) into a .tar.gz or .zip archive, see
-// archive.h and docs/potku-export.md. Samples and measurements keep their order, each measurement gets a copy of its
-// data file and its selections as polygons. Potku makes the cut files when the selections are saved in it. The
+// archive.h, or as a directory when the file name ends with .potku (isPotkuDirectoryName()), see docs/potku-export.md.
+// An existing directory is not overwritten. In an archive, NAME is that of the project file. Samples and measurements
+// keep their order, each measurement gets a copy of its data file and its selections as polygons. Potku makes the cut files when the selections are saved in it. The
 // settings of the first measurement are the request's defaults, measurements with other settings have their own.
 //
 // What Potku cannot represent is left out or simplified, and listed in warnings, e.g. reference selections and an
 // angle calibration whose centre depends on the ToF. Measurements whose data file cannot be read are left out.
-bool exportPotkuProject(Project &project, const QString &archiveName, QStringList &warnings, QString &errorMessage);
+bool exportPotkuProject(Project &project, const QString &fileName, QStringList &warnings, QString &errorMessage);
+
+// The export is a directory, NAME.potku, instead of an archive
+bool isPotkuDirectoryName(const QString &fileName);
 
 #endif // JARA_POTKUEXPORT_H

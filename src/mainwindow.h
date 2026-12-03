@@ -79,9 +79,9 @@ private slots:
 
 private:
     void openPotkuRequest(const QString &fileName); // As a new, unsaved project
-    // Asks for a .tar.gz or .zip file, suggested next to the project file with the suffix after its name. Empty when
-    // cancelled.
-    QString archiveFileName(const QString &title, const QString &nameSuffix);
+    // Asks for a .tar.gz or .zip file, suggested next to the project file with the suffix after its name, or with
+    // potkuDirectory also a Potku project directory, NAME.potku. Empty when cancelled.
+    QString archiveFileName(const QString &title, const QString &nameSuffix, bool potkuDirectory = false);
     void createActions();
     void createMenus(QMenuBar *menuBar); // Also for the tab windows, the actions are shared
     QWidget *createStartPage(); // Shown when no project is open

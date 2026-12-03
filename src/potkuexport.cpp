@@ -20,11 +20,14 @@
 #include <utility>
 
 #include <QDateTime>
+#include <QDir>
+#include <QFile>
 #include <QFileInfo>
 #include <QJsonArray>
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QRegularExpression>
+#include <QTemporaryDir>
 
 #include "anglecalibration.h"
 #include "archive.h"
@@ -306,9 +309,101 @@ PotkuSettings potkuSettings(const Measurement &measurement, const std::vector<To
     return result;
 }
 
+// Where the project is written: an archive (see archive.h), or a directory. Paths start with the request's directory,
+// NAME.potku/.
+class Output {
+public:
+    virtual ~Output() = default;
+    virtual bool open() = 0;
+    virtual bool addData(const QString &path, const QByteArray &data, const QDateTime &modified) = 0;
+    virtual bool addDirectory(const QString &path, const QDateTime &modified) = 0;
+    virtual bool close() = 0; // The output exists only after this succeeds
+    virtual QString errorString() const = 0;
+};
+
+class ArchiveOutput : public Output {
+public:
+    explicit ArchiveOutput(const QString &fileName) : m_writer(fileName, ArchiveWriter::formatOf(fileName)) {}
+    bool open() override { return m_writer.open(); }
+    bool addData(const QString &path, const QByteArray &data, const QDateTime &modified) override {
+        return m_writer.addData(path, data, modified);
+    }
+    bool addDirectory(const QString &path, const QDateTime &modified) override { return m_writer.addDirectory(path, modified); }
+    bool close() override { return m_writer.close(); }
+    QString errorString() const override { return m_writer.errorString(); }
+
+private:
+    ArchiveWriter m_writer;
+};
+
+// The request's directory is the target directory, which must not exist. It is written as a temporary directory next
+// to it and renamed when closed, so that a failed export leaves nothing behind.
+class DirectoryOutput : public Output {
+public:
+    DirectoryOutput(const QString &target, const QString &root) : m_target(QFileInfo(target).absoluteFilePath()), m_root(root) {}
+    bool open() override {
+        if(QFileInfo::exists(m_target)) {
+            return fail(QString("%1 already exists.").arg(QDir::toNativeSeparators(m_target)));
+        }
+        const QFileInfo target(m_target);
+        if(!QDir().mkpath(target.absolutePath())) {
+            return fail(QString("Could not make the directory %1.").arg(QDir::toNativeSeparators(target.absolutePath())));
+        }
+        m_temporary = std::make_unique<QTemporaryDir>(target.absoluteDir().filePath("." + target.fileName() + "-XXXXXX"));
+        if(!m_temporary->isValid()) {
+            return fail(QString("Could not write in %1:\n%2")
+                                .arg(QDir::toNativeSeparators(target.absolutePath()), m_temporary->errorString()));
+        }
+        return true;
+    }
+    bool addData(const QString &path, const QByteArray &data, const QDateTime &) override {
+        const QString fileName = local(path);
+        if(!QDir().mkpath(QFileInfo(fileName).absolutePath())) {
+            return fail(QString("Could not make the directory for %1.").arg(QDir::toNativeSeparators(fileName)));
+        }
+        QFile file(fileName);
+        if(!file.open(QIODevice::WriteOnly) || file.write(data) != data.size() || !file.flush()) {
+            return fail(QString("Could not write %1:\n%2").arg(QDir::toNativeSeparators(fileName), file.errorString()));
+        }
+        return true;
+    }
+    bool addDirectory(const QString &path, const QDateTime &) override {
+        if(!QDir().mkpath(local(path))) {
+            return fail(QString("Could not make the directory %1.").arg(QDir::toNativeSeparators(local(path))));
+        }
+        return true;
+    }
+    bool close() override {
+        if(QFileInfo::exists(m_target)) {
+            return fail(QString("%1 already exists.").arg(QDir::toNativeSeparators(m_target)));
+        }
+        if(!QDir().rename(m_temporary->path(), m_target)) {
+            return fail(QString("Could not rename %1 to %2.")
+                                .arg(QDir::toNativeSeparators(m_temporary->path()), QDir::toNativeSeparators(m_target)));
+        }
+        m_temporary->setAutoRemove(false); // It is the target now
+        return true;
+    }
+    QString errorString() const override { return m_errorString; }
+
+private:
+    QString local(const QString &path) const {
+        return m_temporary->filePath(path.startsWith(m_root) ? path.mid(m_root.size()) : path);
+    }
+    bool fail(const QString &message) {
+        m_errorString = message;
+        return false;
+    }
+
+    QString m_target;
+    QString m_root;
+    std::unique_ptr<QTemporaryDir> m_temporary; // Removed with what was written unless renamed to the target
+    QString m_errorString;
+};
+
 // Writes the settings files into a directory, named after name: Default for the request's defaults, otherwise the
 // measurement
-bool addSettings(ArchiveWriter &writer, const QString &directory, const QString &name, const PotkuSettings &settings,
+bool addSettings(Output &writer, const QString &directory, const QString &name, const PotkuSettings &settings,
                  const QDateTime &time) {
     QJsonObject general;
     addGeneral(general, name, QString(), time);
@@ -407,15 +502,28 @@ QByteArray eventsText(const std::vector<ToFEEvent> &events, bool &rounded) {
 
 } // namespace
 
-bool exportPotkuProject(Project &project, const QString &archiveName, QStringList &warnings, QString &errorMessage) {
+bool isPotkuDirectoryName(const QString &fileName) {
+    return fileName.endsWith(QStringLiteral(".potku"), Qt::CaseInsensitive);
+}
+
+bool exportPotkuProject(Project &project, const QString &fileName, QStringList &warnings, QString &errorMessage) {
     warnings.clear();
     const QDateTime time = QDateTime::currentDateTime();
-    const QString base = safeName(project.fileName().isEmpty() ? project.displayName()
-                                                               : QFileInfo(project.fileName()).completeBaseName(),
-                                  QStringLiteral("project"));
+    // Potku names the request file after its directory
+    const bool directory = isPotkuDirectoryName(fileName);
+    const QString base = directory ? QFileInfo(fileName).completeBaseName()
+                                   : safeName(project.fileName().isEmpty() ? project.displayName()
+                                                                           : QFileInfo(project.fileName()).completeBaseName(),
+                                              QStringLiteral("project"));
+    if(base.isEmpty()) {
+        errorMessage = QString("%1 has no name before .potku.").arg(fileName);
+        return false;
+    }
     const QString root = base + ".potku/";
 
-    ArchiveWriter writer(archiveName, ArchiveWriter::formatOf(archiveName));
+    std::unique_ptr<Output> output = directory ? std::unique_ptr<Output>(std::make_unique<DirectoryOutput>(fileName, root))
+                                               : std::make_unique<ArchiveOutput>(fileName);
+    Output &writer = *output;
     auto failed = [&]() {
         errorMessage = writer.errorString();
         return false;

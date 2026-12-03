@@ -301,7 +301,8 @@ void MainWindow::createActions() {
     connect(m_exportArchiveAction, &QAction::triggered, this, &MainWindow::exportArchive);
 
     m_exportPotkuAction = new QAction("Export as &Potku Project...", this);
-    m_exportPotkuAction->setToolTip("The project as a Potku project with copies of its measurements and their selections");
+    m_exportPotkuAction->setToolTip("The project as a Potku project, in an archive or a directory, with copies of its "
+                                    "measurements and their selections");
     connect(m_exportPotkuAction, &QAction::triggered, this, &MainWindow::exportPotku);
 
     m_convertCoincidencesAction = new QAction("Import &Event Data...", this);
@@ -682,27 +683,38 @@ void MainWindow::exportArchive() {
     statusBar()->showMessage(QString("Exported %1").arg(fileName), 5000);
 }
 
-QString MainWindow::archiveFileName(const QString &title, const QString &nameSuffix) {
+QString MainWindow::archiveFileName(const QString &title, const QString &nameSuffix, bool potkuDirectory) {
     const QFileInfo projectFile(m_project->fileName());
     const QString suggested = m_project->fileName().isEmpty()
                                       ? "project" + nameSuffix + ".tar.gz"
                                       : projectFile.absoluteDir().filePath(projectFile.completeBaseName() + nameSuffix + ".tar.gz");
     const QString zipFilter = QStringLiteral("Zip archives (*.zip)");
-    QString filter;
-    QString fileName = QFileDialog::getSaveFileName(this, title, suggested,
-                                                    "Compressed tar archives (*.tar.gz);;" + zipFilter, &filter);
-    if(!fileName.isEmpty() && !fileName.endsWith(".zip", Qt::CaseInsensitive)
-       && !fileName.endsWith(".tar.gz", Qt::CaseInsensitive) && !fileName.endsWith(".tgz", Qt::CaseInsensitive)) {
-        fileName += filter == zipFilter ? ".zip" : ".tar.gz";
+    const QString directoryFilter = QStringLiteral("Potku project directories (*.potku)");
+    QString filters = "Compressed tar archives (*.tar.gz);;" + zipFilter;
+    if(potkuDirectory) {
+        filters += ";;" + directoryFilter;
     }
-    return fileName;
+    QString filter;
+    QString fileName = QFileDialog::getSaveFileName(this, title, suggested, filters, &filter);
+    if(fileName.isEmpty() || fileName.endsWith(".zip", Qt::CaseInsensitive) || fileName.endsWith(".tar.gz", Qt::CaseInsensitive)
+       || fileName.endsWith(".tgz", Qt::CaseInsensitive) || (potkuDirectory && isPotkuDirectoryName(fileName))) {
+        return fileName;
+    }
+    if(filter == directoryFilter) {
+        // The dialog may have added the archive suffix it suggested
+        if(fileName.endsWith(".tar", Qt::CaseInsensitive)) {
+            fileName.chop(4);
+        }
+        return fileName + ".potku";
+    }
+    return fileName + (filter == zipFilter ? ".zip" : ".tar.gz");
 }
 
 void MainWindow::exportPotku() {
     if(!m_project) {
         return;
     }
-    const QString fileName = archiveFileName("Export as Potku Project", QStringLiteral("-potku"));
+    const QString fileName = archiveFileName("Export as Potku Project", QStringLiteral("-potku"), true);
     if(fileName.isEmpty()) {
         return;
     }

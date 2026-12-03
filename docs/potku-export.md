@@ -1,8 +1,15 @@
 # Exporting to Potku
 
 **File → Export as Potku Project...** writes the project as a [Potku](https://github.com/JYU-IBA/potku) project (a
-request) into a `.tar.gz` or `.zip` archive. Extracted, the archive has a directory `NAME.potku`, which Potku opens
-(File → Open request, `NAME.request` in it). The project in JaRA is not changed.
+request), a directory `NAME.potku` with `NAME.request` in it, which Potku opens (File → Open request). It can be
+written as:
+
+- a `.tar.gz` or `.zip` archive, with the directory named after the project file, or
+- the directory itself: choose *Potku project directories* in the dialog, or give a name ending with `.potku`. The
+  request is named after the directory. An existing directory is not overwritten. The directory is written under a
+  temporary name next to it and renamed when complete, so a failed export leaves nothing behind.
+
+The contents are the same either way. The project in JaRA is not changed.
 
 The export is for Potku's depth profiles, made with `tofe_list` and `erd_depth` from the cut files and the `tof.in`
 Potku writes from the settings. Potku's simulation settings (MCERD) are Potku's defaults and are not meant to be used
