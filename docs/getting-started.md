@@ -65,8 +65,9 @@ angle that follow from them.
 
 ## Working with a measurement
 
-Each measurement has its **ToF-E histogram** under it. Open it to draw
-[selections](selections.md). Right-click a measurement in the tree to add analyses to it:
+Each measurement has its **ToF-E histogram** and its **Selections** under it. Open the histogram to draw
+[selections](selections.md); the Selections item lists them with their properties and copies them to other
+measurements, see [Copying selections](selections.md#copying-selections). Right-click a measurement in the tree to add analyses to it:
 
 - **Add Energy Spectrum**, see [Energy spectra](energy-spectra.md)
 - **Add Depth Profile**, see [Depth profiles](depth-profiles.md)

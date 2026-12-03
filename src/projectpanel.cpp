@@ -13,6 +13,7 @@
  */
 
 #include "projectpanel.h"
+#include "cutlist.h"
 #include "coincidencedialog.h"
 #include "defaults.h"
 #include "elements.h"
@@ -62,7 +63,10 @@ namespace {
 // followed by attached files. Energy spectra, depth profiles and then split analyses are
 // under their measurement.
 enum NodeType { SampleNode, MeasurementNode, FileNode, SettingsNode, DetectorNode, SpectrumNode, DepthProfileNode, PhysicsNode,
-                SplitNode, ReportNode, ProjectNode, HistogramNode };
+                SplitNode, ReportNode, ProjectNode, HistogramNode, SelectionsNode };
+// Under a measurement, the ToF-E histogram and the selections come first, then the spectra, depth profiles and split
+// analyses
+constexpr int FirstAnalysisChild = 2;
 constexpr int FirstSettingsRow = 1; // After the project information
 constexpr int TypeRole = Qt::UserRole;
 constexpr int IndexRole = Qt::UserRole + 1; // Index in the sample's measurements or files, or the measurement's spectra,
@@ -170,8 +174,16 @@ QTreeWidgetItem *createReportItem(const Report &report, int index) {
 
 // The ToF-E histogram, spectra, depth profiles and split analyses of a measurement
 bool isAnalysisNode(const QTreeWidgetItem *item) {
-    return nodeType(item) == HistogramNode || nodeType(item) == SpectrumNode || nodeType(item) == DepthProfileNode
-           || nodeType(item) == SplitNode;
+    return nodeType(item) == HistogramNode || nodeType(item) == SelectionsNode || nodeType(item) == SpectrumNode
+           || nodeType(item) == DepthProfileNode || nodeType(item) == SplitNode;
+}
+
+// The second child of a measurement, there is always one. Can be dragged: the selections are copied.
+QTreeWidgetItem *createSelectionsItem() {
+    auto *item = new QTreeWidgetItem({QStringLiteral("Selections")});
+    item->setData(0, TypeRole, SelectionsNode);
+    item->setIcon(0, QApplication::style()->standardIcon(QStyle::SP_FileDialogListView));
+    return item;
 }
 
 // The first child of a measurement, there is always one
@@ -187,6 +199,7 @@ QTreeWidgetItem *createMeasurementItem(const Measurement &measurement, int index
     auto *item = createItem(measurement.name, MeasurementNode, index, measurement.path, QStyle::SP_FileDialogContentsView);
     item->setData(0, ObjectRole, QVariant::fromValue(reinterpret_cast<quintptr>(&measurement)));
     item->addChild(createHistogramItem());
+    item->addChild(createSelectionsItem());
     for(size_t i = 0; i < measurement.spectra.size(); i++) {
         item->addChild(createSpectrumItem(*measurement.spectra.at(i), static_cast<int>(i)));
     }
@@ -225,6 +238,10 @@ const QString FileMimeType = QStringLiteral("application/x-jara-attached-file");
 // imports the copy, while a drop on their own project moves them.
 const QString ProjectJsonMimeType = QStringLiteral("application/x-jara-project+json");
 const QString SourceProjectMimeType = QStringLiteral("application/x-jara-source-project");
+// Dragged selections of a measurement: the cuts as copied to the clipboard (see cutsClipboardJson()), and the
+// measurement, which they are not dropped on
+const QString CutsMimeType = QStringLiteral("application/x-jara-cuts+json");
+const QString SourceMeasurementMimeType = QStringLiteral("application/x-jara-source-measurement");
 
 QByteArray dragData(const void *object) {
     return QByteArray::number(QCoreApplication::applicationPid()) + ' ' + QByteArray::number(reinterpret_cast<quintptr>(object));
@@ -295,11 +312,11 @@ protected:
             mimeData->setData(FileMimeType, dragData(fileOf(item)));
         } else if(nodeType(item) == MeasurementNode || profile) {
             mimeData->setData(profile ? DepthProfileMimeType : MeasurementMimeType, dragData(objectOf(item)));
-        } else if(nodeType(item) != SampleNode) {
+        } else if(nodeType(item) != SampleNode && nodeType(item) != SelectionsNode) {
             delete mimeData;
             return;
         }
-        if((nodeType(item) == SampleNode || nodeType(item) == MeasurementNode) && addCopy) {
+        if((nodeType(item) == SampleNode || nodeType(item) == MeasurementNode || nodeType(item) == SelectionsNode) && addCopy) {
             addCopy(item, mimeData);
         }
         auto *drag = new QDrag(this);
@@ -423,6 +440,11 @@ ProjectPanel::ProjectPanel(QWidget *parent) : QWidget(parent) {
     tree->fileOf = [this](QTreeWidgetItem *item) { return &filesOf(item).at(nodeIndex(item)); };
     tree->addCopy = [this](QTreeWidgetItem *item, QMimeData *mimeData) {
         m_tree->setCurrentItem(item);
+        if(nodeType(item) == SelectionsNode) {
+            mimeData->setData(CutsMimeType, cutsClipboardJson(currentMeasurement()->cuts, currentMeasurement()->referenceCutId));
+            mimeData->setData(SourceMeasurementMimeType, dragData(currentMeasurement()));
+            return;
+        }
         Sample *sample = currentSample();
         mimeData->setData(ProjectJsonMimeType, sampleClipboardJson(*sample, nodeType(item) == MeasurementNode
                                                                                 ? currentMeasurement() : nullptr));
@@ -723,6 +745,9 @@ void ProjectPanel::openItem(QTreeWidgetItem *item, bool newTab) {
         case HistogramNode:
             emit measurementOpenRequested(currentMeasurement());
             break;
+        case SelectionsNode:
+            emit selectionsOpenRequested(currentMeasurement());
+            break;
         case SettingsNode:
             emit settingsOpenRequested(currentSettings());
             break;
@@ -805,9 +830,17 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
                 menu.addAction("Remove Measurement", this, &ProjectPanel::removeCurrentMeasurement);
                 menu.addSeparator();
                 menu.addAction(m_copyAction);
+                if(!cutsInClipboard().isEmpty()) {
+                    menu.addAction("Paste Selections", this, &ProjectPanel::paste);
+                }
                 menu.addSeparator();
             } else if(nodeType(item) == HistogramNode) {
                 menu.addAction("Open ToF-E Histogram", this, [this]() { emit measurementOpenRequested(currentMeasurement()); });
+                menu.addSeparator();
+            } else if(nodeType(item) == SelectionsNode) {
+                menu.addAction("Open Selections", this, [this]() { emit selectionsOpenRequested(currentMeasurement()); });
+                menu.addAction("Copy Selections", this, &ProjectPanel::copy)->setEnabled(!currentMeasurement()->cuts.isEmpty());
+                menu.addAction("Paste Selections", this, &ProjectPanel::paste)->setEnabled(!cutsInClipboard().isEmpty());
                 menu.addSeparator();
             } else if(nodeType(item) == SpectrumNode) {
                 menu.addAction("Open Energy Spectrum", this, [this]() {
@@ -963,6 +996,9 @@ void ProjectPanel::copy() {
         json = sampleClipboardJson(*currentSample());
     } else if(nodeType(item) == MeasurementNode) {
         json = sampleClipboardJson(*currentSample(), currentMeasurement());
+    } else if(nodeType(item) == SelectionsNode) {
+        copyCutsToClipboard(currentMeasurement()->cuts, currentMeasurement()->referenceCutId);
+        return;
     } else {
         return;
     }
@@ -1010,6 +1046,13 @@ std::unique_ptr<Project> ProjectPanel::copiedProject(const QByteArray &data, boo
 
 void ProjectPanel::paste() {
     if(!m_project) {
+        return;
+    }
+    // Selections go to the current measurement, or the one of the current item under it
+    if(const CopiedCuts cuts = cutsInClipboard(); !cuts.isEmpty()) {
+        if(Measurement *measurement = measurementOf(m_tree->currentItem())) {
+            pasteCuts(measurement, cuts);
+        }
         return;
     }
     bool copiedMeasurements = false;
@@ -1239,6 +1282,10 @@ bool ProjectPanel::eventFilter(QObject *watched, QEvent *event) {
        && (event->type() == QEvent::DragEnter || event->type() == QEvent::DragMove || event->type() == QEvent::Drop)) {
         auto *dropEvent = static_cast<QDropEvent *>(event);
         const int sampleIndex = sampleIndexOf(m_tree->itemAt(dropEvent->position().toPoint()));
+        if(dropEvent->mimeData()->hasFormat(CutsMimeType)) {
+            handleCutsDrag(dropEvent, m_tree->itemAt(dropEvent->position().toPoint()));
+            return true;
+        }
         if(dropEvent->mimeData()->hasFormat(ProjectJsonMimeType)
            && draggedObject(dropEvent->mimeData(), SourceProjectMimeType) != m_project) {
             handleCopyDrag(dropEvent, sampleIndex);
@@ -1287,6 +1334,53 @@ bool ProjectPanel::eventFilter(QObject *watched, QEvent *event) {
         return true;
     }
     return QWidget::eventFilter(watched, event);
+}
+
+Measurement *ProjectPanel::measurementOf(QTreeWidgetItem *item) const {
+    if(item && isAnalysisNode(item)) {
+        item = item->parent();
+    }
+    return m_project && item && nodeType(item) == MeasurementNode ? objectOf<Measurement>(item) : nullptr;
+}
+
+void ProjectPanel::handleCutsDrag(QDropEvent *event, QTreeWidgetItem *target) {
+    // Selections of a measurement in this or another project, dropped on another measurement or the items under it
+    Measurement *measurement = measurementOf(target);
+    const void *source = draggedObject(event->mimeData(), SourceMeasurementMimeType);
+    // The drag is accepted when it enters, where it can be dropped is decided as it moves
+    if(!m_project || (event->type() != QEvent::DragEnter && (!measurement || measurement == source))) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::CopyAction);
+    event->accept();
+    if(event->type() == QEvent::Drop) {
+        const CopiedCuts cuts = cutsFromClipboardJson(event->mimeData()->data(CutsMimeType));
+        // Asked after the drag has finished, so that the source is not kept waiting
+        QTimer::singleShot(0, this, [this, measurement, cuts]() {
+            // The measurement may have been removed meanwhile
+            bool exists = false;
+            m_project->forEachMeasurement([&exists, measurement](const Measurement *m) { exists = exists || m == measurement; });
+            if(exists) {
+                pasteCuts(measurement, cuts);
+            }
+        });
+    }
+}
+
+void ProjectPanel::pasteCuts(Measurement *measurement, const CopiedCuts &copied) {
+    if(copied.isEmpty()) {
+        return;
+    }
+    if(addCopiedCuts(this, *measurement, copied).isEmpty()) {
+        return; // Canceled
+    }
+    if(QTreeWidgetItem *item = measurementItem(measurement)) {
+        m_tree->setCurrentItem(item->child(1)); // The selections
+    }
+    emit modified(); // Open views show the new selections
+    emit aboutToOpen(false);
+    emit selectionsOpenRequested(measurement);
 }
 
 void ProjectPanel::handleCopyDrag(QDropEvent *event, int targetSample) {
@@ -1411,7 +1505,7 @@ void ProjectPanel::copyDepthProfile(const DepthProfile *profile, Measurement *ta
     QTreeWidgetItem *profileItem = createDepthProfileItem(*target->depthProfiles.back(),
                                                           static_cast<int>(target->depthProfiles.size() - 1));
     // Depth profiles before split analyses
-    targetItem->insertChild(static_cast<int>(target->spectra.size() + target->depthProfiles.size()), profileItem); // After the histogram
+    targetItem->insertChild(FirstAnalysisChild - 1 + static_cast<int>(target->spectra.size() + target->depthProfiles.size()), profileItem);
     targetItem->setExpanded(true);
     m_tree->setCurrentItem(profileItem);
     emit modified();
@@ -1946,7 +2040,7 @@ void ProjectPanel::addSpectrum() {
     }
     measurement->spectra.push_back(std::move(spectrum));
     QTreeWidgetItem *spectrumItem = createSpectrumItem(*measurement->spectra.back(), static_cast<int>(measurement->spectra.size() - 1));
-    item->insertChild(static_cast<int>(measurement->spectra.size()), spectrumItem); // After the histogram, before depth profiles
+    item->insertChild(FirstAnalysisChild - 1 + static_cast<int>(measurement->spectra.size()), spectrumItem); // Before depth profiles
     item->setExpanded(true);
     m_tree->setCurrentItem(spectrumItem);
     emit modified();
@@ -1997,7 +2091,7 @@ void ProjectPanel::addDepthProfile() {
     QTreeWidgetItem *profileItem = createDepthProfileItem(*measurement->depthProfiles.back(),
                                                           static_cast<int>(measurement->depthProfiles.size() - 1));
     // Depth profiles before split analyses
-    item->insertChild(static_cast<int>(measurement->spectra.size() + measurement->depthProfiles.size()), profileItem); // After the histogram
+    item->insertChild(FirstAnalysisChild - 1 + static_cast<int>(measurement->spectra.size() + measurement->depthProfiles.size()), profileItem);
     item->setExpanded(true);
     m_tree->setCurrentItem(profileItem);
     emit modified();
@@ -2109,7 +2203,7 @@ void ProjectPanel::removeCurrentReport() {
 
 void ProjectPanel::duplicateCurrentAnalysis() {
     QTreeWidgetItem *item = m_tree->currentItem();
-    if(!m_project || !item || !isAnalysisNode(item) || nodeType(item) == HistogramNode) {
+    if(!m_project || !item || !isAnalysisNode(item) || nodeType(item) == HistogramNode || nodeType(item) == SelectionsNode) {
         return;
     }
     // A copy with all of its settings under the same measurement, its selections are the same, only the name changes.
@@ -2124,7 +2218,7 @@ void ProjectPanel::duplicateCurrentAnalysis() {
             spectrum->name = measurement->uniqueSpectrumName(spectrum->name);
             measurement->spectra.push_back(std::move(spectrum));
             copy = createSpectrumItem(*measurement->spectra.back(), static_cast<int>(measurement->spectra.size() - 1));
-            parent->insertChild(static_cast<int>(measurement->spectra.size()), copy);
+            parent->insertChild(FirstAnalysisChild - 1 + static_cast<int>(measurement->spectra.size()), copy);
             break;
         }
         case DepthProfileNode: {
@@ -2133,7 +2227,7 @@ void ProjectPanel::duplicateCurrentAnalysis() {
             measurement->depthProfiles.push_back(std::move(profile));
             copy = createDepthProfileItem(*measurement->depthProfiles.back(),
                                           static_cast<int>(measurement->depthProfiles.size() - 1));
-            parent->insertChild(static_cast<int>(measurement->spectra.size() + measurement->depthProfiles.size()), copy);
+            parent->insertChild(FirstAnalysisChild - 1 + static_cast<int>(measurement->spectra.size() + measurement->depthProfiles.size()), copy);
             break;
         }
         case SplitNode: {

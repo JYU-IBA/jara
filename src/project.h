@@ -409,6 +409,13 @@ struct Measurement {
     const Cut *referenceCut() const { return cut(referenceCutId); } // nullptr when all events count
     QList<QPointF> referencePolygon() const; // Of the reference, empty when all events count
     void removeCut(int index); // Also from the spectra, depth profiles, split analyses and as the reference
+    // Cuts copied from another measurement get ids of this one and lose their ToF edges, which were found in the data
+    // they were copied from. Added to the cuts, or replacing them: then a copied cut takes the id (and ToF edge) of an
+    // old cut of the same element or isotope and type, so that spectra, depth profiles and split analyses keep it, and
+    // old cuts without a copied counterpart are removed. dividingId is the id of the copied cut that divided its
+    // measurement, 0 for none: replacing, it divides this one (none when 0); added, it divides this one only when no
+    // cut did. Sorted. Returns the ids of the copied cuts.
+    QList<int> addCopiedCuts(const QList<Cut> &copied, bool replace, int dividingId);
     void sortCuts(); // In the order of sortCuts(QList<Cut> &), call after cuts were added or their elements changed
     QString uniqueSpectrumName(const QString &name) const;
     QString uniqueDepthProfileName(const QString &name) const;

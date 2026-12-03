@@ -24,6 +24,14 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sample. Their analyses come along, and the settings they use unless the same settings are already in the project.
 - Samples and measurements can be dragged to another JaRA, where they are copied as when pasted: a measurement goes to
   the sample it is dropped on, or to a new sample.
+- Each measurement has a **Selections** item in the project tree. It opens a tab with the selections in a table
+  (colour, element, type, abundance correction, weight, dividing the measurement, vertices, ToF edge), where they can
+  be edited, removed, copied and pasted as in the list next to the histogram. The item can be copied and pasted or
+  dragged onto another measurement, also in another window or JaRA, to copy all selections. When the measurement has
+  selections, the copied ones replace them (taking the place of selections of the same element and type in spectra,
+  depth profiles and split analyses) or are added to them, as the user chooses. Pasting in a selection list asks too.
+  Replacing, the copied selection that divided its measurement divides this one; adding, the measurement keeps the
+  selection that divides it, or gets the copied one when it had none.
 - File → New Window opens another window with a project of its own, so that two projects can be open in one JaRA and
   samples and measurements dragged or copied between them. A project already open in another window is shown there,
   and is not saved over from another window. Making or opening a project when the window has one asks whether to do it in

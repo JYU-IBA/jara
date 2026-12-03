@@ -35,3 +35,31 @@ order, and so do efficiency curves, stopping corrections and the elements of mat
 colour of several selections at once, reset all colours, remove selections, and copy and paste selections between
 measurements (also with Ctrl/Cmd+C and Ctrl/Cmd+V). **Divides the Measurement** makes a selection the one that divides
 the measurement in split analyses and in the ranges of spectra and profiles; it is shown in bold.
+
+## The Selections tab
+
+**Selections** under a measurement in the project tree opens a tab with its selections in a table: colour, element or
+isotope, type, the abundance correction of an isotope that represents its natural element, the additional weight,
+whether it divides the measurement, the number of vertices and the ToF edge accepted in the
+[ToF calibration](tof-calibration.md). The data file is not read, so event counts are only shown next to the
+histogram. The context menu is the same as in the list next to the histogram: properties (also with a double-click),
+colour, type, removing, copying and pasting. Changes show in the histogram and the other tabs right away.
+
+## Copying selections
+
+All selections of a measurement are copied by copying or dragging its **Selections** item in the project tree:
+
+- **Copy Selections** (or Ctrl/Cmd+C on the item), then **Paste Selections** (Ctrl/Cmd+V) on another measurement or
+  any item under it. Copied selections can also be pasted in a selection list, and selections copied from a list can
+  be pasted in the tree.
+- Drag the **Selections** item onto another measurement or an item under it, also in another window or another JaRA.
+
+When the measurement already has selections, JaRA asks whether the copied ones **replace** them or are **added** to
+them. When they are replaced, a copied selection takes the place of an old one of the same element or isotope and type,
+so that energy spectra, depth profiles and split analyses keep using it (with its accepted ToF edge); old selections
+without a copied counterpart are removed, also from them. Added selections are new ones. Copied selections do not
+bring ToF edges, which belong to the data they were found in.
+
+The selection that **divides the measurement** comes along: when replacing, the copied selection that divided its own
+measurement divides this one (and none does when none of the copied ones did). When adding, the selection that already
+divides this measurement stays so; the copied one divides it only when none did.

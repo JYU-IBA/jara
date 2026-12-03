@@ -63,6 +63,7 @@ private slots:
     void projectModified();
     void openMeasurement(Measurement *measurement); // Its ToF-E histogram
     void openMeasurementInfo(Measurement *measurement);
+    void openSelections(Measurement *measurement);
     void openSample(Sample *sample);
     void openImage(Sample *sample, const QString &path);
     void openSpectrum(Measurement *measurement, EnergySpectrum *spectrum);
@@ -119,6 +120,7 @@ private:
     void updateReportTitle(ReportView *view); // nullptr is ignored
     void projectSaved(); // Updates what shows when it was saved
     static QString histogramTitle(const Measurement *measurement); // Of the tab
+    static QString selectionsTitle(const Measurement *measurement); // Of the tab
     QList<QWidget *> tabPages() const; // In all windows
     // Tab widget and index of the page, nullptr when it is not in a tab
     std::pair<DetachableTabWidget *, int> findTab(const QWidget *page) const;

@@ -25,6 +25,7 @@
 #include "histogramwidget.h"
 #include "imageview.h"
 #include "measurementview.h"
+#include "selectionsview.h"
 #include "potkuexport.h"
 #include "potkuimport.h"
 #include "preferencesdialog.h"
@@ -235,6 +236,7 @@ QWidget *MainWindow::createProjectView() {
     connect(m_projectPanel, &ProjectPanel::sampleAboutToBeRemoved, this, &MainWindow::closeSampleTabs);
     connect(m_projectPanel, &ProjectPanel::measurementAboutToBeRemoved, this, &MainWindow::closeMeasurementTab);
     connect(m_projectPanel, &ProjectPanel::measurementOpenRequested, this, &MainWindow::openMeasurement);
+    connect(m_projectPanel, &ProjectPanel::selectionsOpenRequested, this, &MainWindow::openSelections);
     connect(m_projectPanel, &ProjectPanel::measurementInfoOpenRequested, this, &MainWindow::openMeasurementInfo);
     connect(m_projectPanel, &ProjectPanel::measurementRenamed, this, &MainWindow::measurementRenamed);
     connect(m_projectPanel, &ProjectPanel::spectrumOpenRequested, this, &MainWindow::openSpectrum);
@@ -880,6 +882,10 @@ void MainWindow::projectModified() {
             reportView->refresh();
         } else if(auto *infoView = qobject_cast<MeasurementInfoView *>(page)) {
             infoView->refresh();
+        } else if(auto *selectionsView = qobject_cast<SelectionsView *>(page)) {
+            selectionsView->refresh(); // Selections may have been changed in another tab or pasted
+        } else if(auto *measurementView = qobject_cast<MeasurementView *>(page)) {
+            measurementView->refreshCuts();
         } else if(auto *projectView = qobject_cast<ProjectInfoView *>(page)) {
             projectView->refresh(); // Files may have been added or removed
         } else if(auto *sampleView = qobject_cast<SampleView *>(page)) {
@@ -962,6 +968,19 @@ void MainWindow::openMeasurement(Measurement *measurement) {
 
 QString MainWindow::histogramTitle(const Measurement *measurement) {
     return QString("%1 — ToF-E histogram").arg(measurement->name);
+}
+
+void MainWindow::openSelections(Measurement *measurement) {
+    auto *view = findView<SelectionsView>([measurement](SelectionsView *view) { return view->measurement() == measurement; });
+    if(!view) {
+        view = new SelectionsView(measurement);
+        connect(view, &SelectionsView::modified, this, &MainWindow::projectModified);
+    }
+    showTab(view, selectionsTitle(measurement), measurement->path);
+}
+
+QString MainWindow::selectionsTitle(const Measurement *measurement) {
+    return QString("%1 — Selections").arg(measurement->name);
 }
 
 void MainWindow::openSample(Sample *sample) {
@@ -1207,6 +1226,10 @@ void MainWindow::measurementRenamed(Measurement *measurement) {
     if(const auto [tabs, index] = findTab(view); tabs) {
         tabs->setTabTitle(index, histogramTitle(measurement));
     }
+    auto *selectionsView = findView<SelectionsView>([measurement](SelectionsView *view) { return view->measurement() == measurement; });
+    if(const auto [tabs, index] = findTab(selectionsView); tabs) {
+        tabs->setTabTitle(index, selectionsTitle(measurement));
+    }
     auto *infoView = findView<MeasurementInfoView>([measurement](MeasurementInfoView *view) { return view->measurement() == measurement; });
     if(const auto [tabs, index] = findTab(infoView); tabs) {
         tabs->setTabTitle(index, measurement->name);
@@ -1235,6 +1258,7 @@ void MainWindow::closeSampleTabs(Sample *sample) {
 void MainWindow::closeMeasurementTab(Measurement *measurement) {
     closeTab(findView<MeasurementView>([measurement](MeasurementView *view) { return view->measurement() == measurement; }));
     closeTab(findView<MeasurementInfoView>([measurement](MeasurementInfoView *view) { return view->measurement() == measurement; }));
+    closeTab(findView<SelectionsView>([measurement](SelectionsView *view) { return view->measurement() == measurement; }));
     for(const auto &spectrum : measurement->spectra) {
         closeTab(findView<EnergySpectrumView>([&spectrum](EnergySpectrumView *view) { return view->spectrum() == spectrum.get(); }));
     }

@@ -31,6 +31,7 @@ struct EnergySpectrum;
 struct ExperimentalSettings;
 struct Measurement;
 struct Sample;
+struct CopiedCuts;
 class QComboBox;
 class QDropEvent;
 class QLabel;
@@ -103,6 +104,7 @@ signals:
     void sampleAboutToBeRemoved(Sample *sample);
     void measurementAboutToBeRemoved(Measurement *measurement);
     void measurementOpenRequested(Measurement *measurement); // Its ToF-E histogram
+    void selectionsOpenRequested(Measurement *measurement); // Its selections in a tab of their own
     void measurementInfoOpenRequested(Measurement *measurement);
     void sampleOpenRequested(Sample *sample);
     // An attached file, see isImageFile(). The sample is nullptr for files of the project.
@@ -189,6 +191,10 @@ private:
     void importItems(Project &source, const std::function<bool(const void *)> &isSelected, int targetSample,
                      bool reuseIdenticalSettings);
     void handleCopyDrag(QDropEvent *event, int targetSample); // From another project
+    void handleCutsDrag(QDropEvent *event, QTreeWidgetItem *target); // Selections of a measurement
+    // Adds copied cuts to the measurement, replacing its own when the user wants, and shows them
+    void pasteCuts(Measurement *measurement, const CopiedCuts &copied);
+    Measurement *measurementOf(QTreeWidgetItem *item) const; // Of a measurement item or an item under it
     void handleMeasurementDrag(QDropEvent *event, int targetSample);
     void handleDepthProfileDrag(QDropEvent *event, QTreeWidgetItem *target);
     void copyDepthProfile(const DepthProfile *profile, Measurement *target);

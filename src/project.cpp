@@ -659,6 +659,51 @@ void Measurement::removeCut(int index) {
     }
 }
 
+QList<int> Measurement::addCopiedCuts(const QList<Cut> &copied, bool replace, int dividingId) {
+    QList<Cut> added;
+    QList<int> kept; // Ids of the old cuts that copied ones take the place of
+    qsizetype dividing = -1; // Index of the copied cut that divided its measurement
+    for(Cut cut : copied) {
+        if(dividingId > 0 && cut.id == dividingId) {
+            dividing = added.size();
+        }
+        cut.id = 0;
+        cut.tofEdge.reset();
+        for(const Cut &old : cuts) {
+            if(replace && old.z == cut.z && old.a == cut.a && old.type == cut.type && !kept.contains(old.id)) {
+                cut.id = old.id;
+                cut.tofEdge = old.tofEdge;
+                kept.append(old.id);
+                break;
+            }
+        }
+        added.append(cut);
+    }
+    if(replace) {
+        for(qsizetype i = cuts.size() - 1; i >= 0; i--) {
+            if(!kept.contains(cuts.at(i).id)) {
+                removeCut(static_cast<int>(i));
+            }
+        }
+        cuts.clear();
+    }
+    const qsizetype first = cuts.size();
+    cuts.append(added);
+    assignCutIds(); // The new ones, without an id
+    QList<int> ids;
+    for(qsizetype i = first; i < cuts.size(); i++) {
+        ids.append(cuts.at(i).id);
+    }
+    const int copiedDividing = dividing >= 0 ? ids.at(dividing) : 0;
+    if(replace) {
+        referenceCutId = copiedDividing;
+    } else if(!referenceCut()) {
+        referenceCutId = copiedDividing;
+    }
+    sortCuts();
+    return ids;
+}
+
 QString Measurement::uniqueDepthProfileName(const QString &name) const {
     QStringList names;
     for(const auto &profile : depthProfiles) {
