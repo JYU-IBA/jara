@@ -25,6 +25,7 @@
 
 #include <QComboBox>
 #include <QDialogButtonBox>
+#include <QEvent>
 #include <QDir>
 #include <QFileDialog>
 #include <QFileInfo>
@@ -38,6 +39,8 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QStyle>
+#include <QStyleOptionComboBox>
 #include <QSignalBlocker>
 #include <QSplitter>
 #include <QStandardItemModel>
@@ -47,7 +50,8 @@
 
 namespace {
 constexpr int PathRole = Qt::UserRole;
-enum Column { FileColumn, SkipColumn, MaxEventsColumn, OutputColumn, SampleColumn };
+enum Column { FileColumn, OutputColumn, SampleColumn, SkipColumn, MaxEventsColumn };
+constexpr int SampleColumnWidth = 20; // Characters at least
 const QString SkipToolTip = QStringLiteral("Lines skipped at the beginning of the file, e.g. its header. At first up to "
                                            "the first line that looks like a signal: three integers, the ADC, the "
                                            "channel and the timestamp.");
@@ -112,9 +116,15 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     m_previewSignals = preferences.previewSignals;
 
     m_files = new QTableWidget(0, 5);
-    m_files->setHorizontalHeaderLabels({"Coincidence file", "Skip lines", "Max events", "Writes", "Sample"});
+    m_files->setHorizontalHeaderLabels({"Coincidence file", "Writes", "Sample", "Skip lines", "Max events"});
     m_files->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
-    m_files->horizontalHeader()->setStretchLastSection(true);
+    m_files->horizontalHeader()->setSectionResizeMode(SampleColumn, QHeaderView::Fixed); // See fitSampleColumn()
+    m_files->viewport()->installEventFilter(this);
+    connect(m_files->horizontalHeader(), &QHeaderView::sectionResized, this, [this](int column) {
+        if(column != SampleColumn) {
+            fitSampleColumn();
+        }
+    });
     m_files->verticalHeader()->hide();
     m_files->setSelectionBehavior(QAbstractItemView::SelectRows);
     // Only the written files are edited
@@ -384,13 +394,46 @@ void CoincidenceDialog::addFiles(const QStringList &fileNames) {
         sample->setCurrentText(m_defaultSample.isEmpty() ? QFileInfo(path).completeBaseName() : m_defaultSample);
         sample->setToolTip("An existing sample, or the name of a new one");
         connect(sample, &QComboBox::currentTextChanged, this, &CoincidenceDialog::updateConvertButton);
+        connect(sample, &QComboBox::currentTextChanged, this, &CoincidenceDialog::fitSampleColumn);
         m_files->setCellWidget(row, SampleColumn, sample);
     }
     updateOutputPaths();
+    fitSampleColumn();
     if(m_files->currentRow() < 0 && m_files->rowCount() > 0) {
         m_files->setCurrentCell(0, FileColumn);
     }
     updateConvertButton();
+}
+
+bool CoincidenceDialog::eventFilter(QObject *watched, QEvent *event) {
+    if(watched == m_files->viewport() && event->type() == QEvent::Resize) {
+        fitSampleColumn();
+    }
+    return QDialog::eventFilter(watched, event);
+}
+
+void CoincidenceDialog::fitSampleColumn() {
+    int others = 0;
+    for(int column = 0; column < m_files->columnCount(); column++) {
+        if(column != SampleColumn) {
+            others += m_files->columnWidth(column);
+        }
+    }
+    // The minimum, or the widest sample name as typed or among the choices
+    int minimum = SampleColumnWidth * fontMetrics().averageCharWidth();
+    for(int row = 0; row < m_files->rowCount(); row++) {
+        auto *combo = static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn));
+        QStyleOptionComboBox option;
+        option.initFrom(combo);
+        option.editable = combo->isEditable();
+        const QSize text(combo->fontMetrics().horizontalAdvance(combo->currentText()), combo->fontMetrics().height());
+        const int typed = combo->style()->sizeFromContents(QStyle::CT_ComboBox, &option, text, combo).width();
+        minimum = std::max({minimum, typed, combo->sizeHint().width()});
+    }
+    const int width = std::max(minimum, m_files->viewport()->width() - others);
+    if(width != m_files->columnWidth(SampleColumn)) {
+        m_files->horizontalHeader()->resizeSection(SampleColumn, width);
+    }
 }
 
 void CoincidenceDialog::removeSelectedFiles() {
@@ -402,6 +445,7 @@ void CoincidenceDialog::removeSelectedFiles() {
     for(int row : rows) {
         m_files->removeRow(row);
     }
+    fitSampleColumn();
     updateConvertButton();
 }
 

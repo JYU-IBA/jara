@@ -55,7 +55,12 @@ public:
     DetectorSettings *detector() const; // Assigned to the new measurements, its coincidence parameters were updated
     void accept() override; // Converts the files
 
+protected:
+    bool eventFilter(QObject *watched, QEvent *event) override; // Resizes of the file list
+
 private:
+    // The sample column fills the rest of the file list, at least as wide as the sample names need
+    void fitSampleColumn();
     QString evntPath(int row) const;
     qint64 skipLines(int row) const; // Of the coincidence file, before its signals
     qint64 maxEvents(int row) const; // Coincidences written at most, 0 for all
