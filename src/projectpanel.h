@@ -67,7 +67,8 @@ public slots:
     void renameFinished(); // Sorts samples and measurements by name, after one was renamed in a tab
     void addSample();
     void removeSample();
-    void addFiles();
+    void addFiles(); // To the current sample
+    void addProjectFiles(); // To the project, listed last in the tree
     void addMeasurements();
     void addMeasurementFiles(int sampleIndex, const QStringList &fileNames);
     void convertCoincidenceFiles(); // Converts *.evnt files to measurements of existing or new samples
@@ -156,13 +157,15 @@ private:
     PhysicsSettings *physicsOf(QTreeWidgetItem *item) const;
     int firstSampleRow() const; // Row of the first sample among the top-level items
     AttachedFile &currentFile() const;
-    QList<AttachedFile> &filesOf(QTreeWidgetItem *fileItem) const; // Of the project or the sample the file is under
+    QList<AttachedFile> &filesOf(QTreeWidgetItem *fileItem) const; // Of the sample the file is under, or of the project
     Measurement *currentMeasurement() const; // Also of the current spectrum, depth profile or split analysis
     EnergySpectrum *currentSpectrum() const;
     DepthProfile *currentDepthProfile() const;
     SplitAnalysis *currentSplit() const;
     Report *currentReport() const;
     int firstReportRow() const; // After the samples
+    int firstFileRow() const; // The files of the project, after the reports
+    void addFilesTo(Sample *sample); // nullptr for the project
     void addSettingsCollection(const SettingsCollection &collection);
     SettingsCollection currentSettingsCollection() const;
     static SettingsCollection settingsInClipboard();
@@ -177,6 +180,9 @@ private:
     void handleDepthProfileDrag(QDropEvent *event, QTreeWidgetItem *target);
     void copyDepthProfile(const DepthProfile *profile, Measurement *target);
     void moveMeasurement(Measurement *measurement, int targetSample);
+    void handleFileDrag(QDropEvent *event, QTreeWidgetItem *target);
+    void moveFile(Sample *from, const QString &path, Sample *to); // nullptr for the project
+    QTreeWidgetItem *sampleItem(const Sample *sample) const;
 
     Project *m_project = nullptr;
     QTreeWidget *m_tree;

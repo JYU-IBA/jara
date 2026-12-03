@@ -137,6 +137,7 @@ private:
     QAction *m_addReportAction;
     QAction *m_removeSampleAction;
     QAction *m_addFilesAction;
+    QAction *m_addProjectFilesAction;
     QAction *m_addMeasurementsAction;
     QAction *m_addSettingsAction;
     QAction *m_removeSettingsAction;

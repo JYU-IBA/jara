@@ -20,6 +20,13 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   settings of Potku's `tof.in` including efficiencies and the angle calibration, and a depth profile with Potku's depth
   profile settings and selections. See docs/potku-import.md.
 
+### Changed
+
+- Files attached to the project as a whole are listed last in the project tree, after the reports, instead of under
+  the project information. They are added with **Add Files to Project...** in the context menu of the tree or the
+  Sample menu. Attached files can be dragged between samples and the project: dropped on a sample or an item under it
+  they move to that sample, dropped anywhere else to the project.
+
 ## [0.2.2] - 2026-11-25
 
 ### Added

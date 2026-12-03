@@ -7,7 +7,8 @@ files, which are never copied or moved. Paths inside the project's folder are st
 so the folder can be moved as a whole. What a project file records about its saves is described in
 [Project files](project-files.md).
 
-The project panel on the left shows the project information first, then the settings, the samples and the reports.
+The project panel on the left shows the project information first, then the settings, the samples, the reports and
+last the files attached to the project as a whole.
 Clicking an item, or pressing Enter, opens it in the current tab, like a link in a web browser. Ctrl-click (⌘-click on
 macOS), middle-click or **Open in New Tab** in its context menu opens it in a new tab, and **+** next to the tabs or
 File → New Tab adds an empty one. An item that is already open in a tab is shown there. Tabs can be dragged out into
@@ -15,8 +16,10 @@ windows of their own. Items are renamed in place in the tree: choose **Rename** 
 
 The project information has the project's **name**, shown in the tree and in reports (the file name when empty), its
 file, when it was created and last saved, by whom and how many times, **notes**, and the files attached to the project
-as a whole: **Add Files...** in the context menu of the project information attaches them, e.g. a measurement plan or
-a log, and they are shown under it in the tree like the files of samples.
+as a whole: **Add Files to Project...** in the context menu of the tree or the Sample menu attaches them, e.g. a
+measurement plan, a log or photos, and they are listed last in the tree. Attached files can be dragged between the project and samples:
+dropped on a sample or an item under it, a file moves to that sample, dropped anywhere else in the tree it moves to
+the project.
 
 - **File → New / Open / Save**. Recent projects are under File → Open Recent.
 - **File → Export Archive** writes the project and copies of its data files into a `.tar.gz` or `.zip`, so that it

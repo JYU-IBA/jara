@@ -57,8 +57,8 @@
 #include <QVBoxLayout>
 
 namespace {
-// The project information is the first top-level node, with the files of the project under it. Experimental settings
-// come next, then detector settings, physics settings and samples. Under a sample node, measurements come first,
+// The project information is the first top-level node. Experimental settings come next, then detector settings,
+// physics settings, samples, reports and last the files of the project. Under a sample node, measurements come first,
 // followed by attached files. Energy spectra, depth profiles and then split analyses are
 // under their measurement.
 enum NodeType { SampleNode, MeasurementNode, FileNode, SettingsNode, DetectorNode, SpectrumNode, DepthProfileNode, PhysicsNode,
@@ -97,8 +97,8 @@ QTreeWidgetItem *renamable(QTreeWidgetItem *item) {
 
 QTreeWidgetItem *createItem(const QString &text, NodeType type, int index, const QString &path, QStyle::StandardPixmap icon) {
     auto *item = new QTreeWidgetItem({text});
-    if(type != MeasurementNode) {
-        item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled); // Only measurements and depth profiles can be dragged
+    if(type != MeasurementNode && type != FileNode) {
+        item->setFlags(item->flags() & ~Qt::ItemIsDragEnabled); // Only measurements, depth profiles and files can be dragged
     }
     item->setData(0, TypeRole, type);
     item->setData(0, IndexRole, index);
@@ -215,10 +215,11 @@ void renumberChildren(QTreeWidgetItem *parent, NodeType type) {
     }
 }
 
-// A dragged measurement or depth profile is identified by the process and its address. The process is checked so
-// that a drag from another JaRA is never taken for one of this project's objects.
+// A dragged measurement, depth profile or attached file is identified by the process and its address. The process is
+// checked so that a drag from another JaRA is never taken for one of this project's objects.
 const QString MeasurementMimeType = QStringLiteral("application/x-jara-measurement");
 const QString DepthProfileMimeType = QStringLiteral("application/x-jara-depth-profile");
+const QString FileMimeType = QStringLiteral("application/x-jara-attached-file");
 
 QByteArray dragData(const void *object) {
     return QByteArray::number(QCoreApplication::applicationPid()) + ' ' + QByteArray::number(reinterpret_cast<quintptr>(object));
@@ -232,13 +233,15 @@ const void *draggedObject(const QMimeData *mimeData, const QString &mimeType) {
     return reinterpret_cast<const void *>(parts[1].toULongLong());
 }
 
-// Measurements can be dragged to another sample, depth profiles to another measurement. The default drag of
+// Measurements can be dragged to another sample, depth profiles to another measurement and attached files between the
+// samples and the project. The default drag of
 // QTreeWidget would remove the dragged row itself, so the drag is started here and the drop is handled in
 // ProjectPanel::eventFilter().
 class ProjectTree : public QTreeWidget {
 public:
     // A left click on an item, not on its expand arrow, or a middle click. New tab with Ctrl/Cmd or the middle button.
     std::function<void(QTreeWidgetItem *, bool newTab)> clicked;
+    std::function<const AttachedFile *(QTreeWidgetItem *)> fileOf; // Of a file item, for dragging it
 
 protected:
     // Return or Enter opens the current item and F2 renames it, the same on all platforms (on macOS Qt would rename
@@ -276,12 +279,19 @@ protected:
     }
     void startDrag(Qt::DropActions) override {
         QTreeWidgetItem *item = currentItem();
-        if(!item || (nodeType(item) != MeasurementNode && nodeType(item) != DepthProfileNode)) {
+        if(!item) {
             return;
         }
         const bool profile = nodeType(item) == DepthProfileNode;
         auto *mimeData = new QMimeData;
-        mimeData->setData(profile ? DepthProfileMimeType : MeasurementMimeType, dragData(objectOf(item)));
+        if(nodeType(item) == FileNode && fileOf) {
+            mimeData->setData(FileMimeType, dragData(fileOf(item)));
+        } else if(nodeType(item) == MeasurementNode || profile) {
+            mimeData->setData(profile ? DepthProfileMimeType : MeasurementMimeType, dragData(objectOf(item)));
+        } else {
+            delete mimeData;
+            return;
+        }
         auto *drag = new QDrag(this);
         drag->setMimeData(mimeData);
         drag->setPixmap(item->icon(0).pixmap(16));
@@ -398,6 +408,7 @@ ProjectPanel::ProjectPanel(QWidget *parent) : QWidget(parent) {
     connect(m_tree, &QTreeWidget::currentItemChanged, this, &ProjectPanel::currentItemChanged);
     // Items open with a click or Enter, files other than images outside JaRA with a double click
     tree->clicked = [this](QTreeWidgetItem *item, bool newTab) { openItem(item, newTab); };
+    tree->fileOf = [this](QTreeWidgetItem *item) { return &filesOf(item).at(nodeIndex(item)); };
     connect(m_tree, &QTreeWidget::itemDoubleClicked, this, [this](QTreeWidgetItem *item) {
         if(nodeType(item) == FileNode && !isImageFile(filesOf(item)[nodeIndex(item)].path)) {
             m_tree->setCurrentItem(item);
@@ -407,7 +418,7 @@ ProjectPanel::ProjectPanel(QWidget *parent) : QWidget(parent) {
     connect(m_tree, &QTreeWidget::itemChanged, this, &ProjectPanel::itemRenamed);
     connect(m_tree, &QTreeWidget::customContextMenuRequested, this, &ProjectPanel::showContextMenu);
     m_tree->setAcceptDrops(true);
-    m_tree->setDragEnabled(true); // Measurements can be dragged to another sample
+    m_tree->setDragEnabled(true); // Measurements can be dragged to another sample, files between samples and the project
     m_tree->viewport()->installEventFilter(this); // Drops are handled in eventFilter()
 
     m_copySettingsAction = new QAction("Copy", this);
@@ -428,11 +439,7 @@ void ProjectPanel::setProject(Project *project) {
         const QSignalBlocker blocker(m_tree);
         m_tree->clear();
         if(project) {
-            QTreeWidgetItem *projectItem = createProjectItem(*project);
-            for(int i = 0; i < project->files().size(); i++) {
-                projectItem->addChild(createFileItem(project->files().at(i), i));
-            }
-            m_tree->addTopLevelItem(projectItem);
+            m_tree->addTopLevelItem(createProjectItem(*project));
             for(size_t i = 0; i < project->settingsCount(); i++) {
                 m_tree->addTopLevelItem(createSettingsItem(*project->settings(i)));
             }
@@ -447,6 +454,9 @@ void ProjectPanel::setProject(Project *project) {
             }
             for(size_t i = 0; i < project->reportCount(); i++) {
                 m_tree->addTopLevelItem(createReportItem(*project->report(i), static_cast<int>(i)));
+            }
+            for(int i = 0; i < project->files().size(); i++) {
+                m_tree->addTopLevelItem(createFileItem(project->files().at(i), i));
             }
             m_tree->expandAll();
             m_tree->setCurrentItem(m_tree->topLevelItem(0));
@@ -520,6 +530,10 @@ int ProjectPanel::firstReportRow() const {
     return firstSampleRow() + static_cast<int>(m_project->sampleCount());
 }
 
+int ProjectPanel::firstFileRow() const {
+    return firstReportRow() + static_cast<int>(m_project->reportCount());
+}
+
 Report *ProjectPanel::currentReport() const {
     QTreeWidgetItem *item = m_tree->currentItem();
     if(!m_project || !item || nodeType(item) != ReportNode) {
@@ -576,7 +590,7 @@ AttachedFile &ProjectPanel::currentFile() const {
 }
 
 QList<AttachedFile> &ProjectPanel::filesOf(QTreeWidgetItem *fileItem) const {
-    return nodeType(topLevelOf(fileItem)) == ProjectNode ? m_project->files() : sampleOf(fileItem)->files;
+    return fileItem->parent() ? sampleOf(fileItem)->files : m_project->files();
 }
 
 Measurement *ProjectPanel::currentMeasurement() const {
@@ -752,13 +766,10 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
             } else {
                 menu.addAction("Remove Physics Settings", this, &ProjectPanel::removePhysics);
             }
-        } else if(nodeType(topLevelOf(item)) == ProjectNode) {
-            if(nodeType(item) == FileNode) {
-                addFileActions(menu);
-            } else {
-                menu.addAction("Open Project Information", this, &ProjectPanel::projectInfoOpenRequested);
-            }
-            menu.addAction("Add Files...", this, &ProjectPanel::addFiles);
+        } else if(nodeType(item) == ProjectNode) {
+            menu.addAction("Open Project Information", this, &ProjectPanel::projectInfoOpenRequested);
+        } else if(nodeType(item) == FileNode && !item->parent()) {
+            addFileActions(menu); // A file of the project
         } else if(nodeType(item) == ReportNode) {
             menu.addAction("Open Report", this, [this]() { emit reportOpenRequested(currentReport()); });
             menu.addAction("Remove Report", this, &ProjectPanel::removeCurrentReport);
@@ -812,6 +823,7 @@ void ProjectPanel::showContextMenu(const QPoint &pos) {
     menu.addAction("Add Detector Settings", this, &ProjectPanel::addDetector);
     menu.addAction("Add Physics Settings", this, &ProjectPanel::addPhysics);
     menu.addAction("Add Report", this, &ProjectPanel::addReport);
+    menu.addAction("Add Files to Project...", this, &ProjectPanel::addProjectFiles);
     menu.addSeparator();
     m_pasteSettingsAction->setEnabled(!settingsInClipboard().isEmpty());
     menu.addAction(m_pasteSettingsAction);
@@ -1134,6 +1146,10 @@ bool ProjectPanel::eventFilter(QObject *watched, QEvent *event) {
             handleDepthProfileDrag(dropEvent, m_tree->itemAt(dropEvent->position().toPoint()));
             return true;
         }
+        if(dropEvent->mimeData()->hasFormat(FileMimeType)) {
+            handleFileDrag(dropEvent, m_tree->itemAt(dropEvent->position().toPoint()));
+            return true;
+        }
         const QStringList jsonFiles = m_project ? localFiles(dropEvent->mimeData(), ".json") : QStringList();
         const QStringList allAscFiles = m_project ? localFiles(dropEvent->mimeData(), ".asc") : QStringList();
         const QStringList ascFiles = sampleIndex >= 0 ? allAscFiles : QStringList();
@@ -1267,6 +1283,97 @@ void ProjectPanel::copyDepthProfile(const DepthProfile *profile, Measurement *ta
     targetItem->insertChild(static_cast<int>(target->spectra.size() + target->depthProfiles.size()), profileItem); // After the histogram
     targetItem->setExpanded(true);
     m_tree->setCurrentItem(profileItem);
+    emit modified();
+}
+
+void ProjectPanel::handleFileDrag(QDropEvent *event, QTreeWidgetItem *target) {
+    // Only attached files of this project. Dropped on a sample or the items under it, the file moves to that sample,
+    // dropped anywhere else to the project, where its files are listed last.
+    const void *dragged = draggedObject(event->mimeData(), FileMimeType);
+    QTreeWidgetItem *item = nullptr;
+    for(QTreeWidgetItemIterator it(m_tree); m_project && *it && dragged && !item; ++it) {
+        if(nodeType(*it) == FileNode && &filesOf(*it).at(nodeIndex(*it)) == dragged) {
+            item = *it;
+        }
+    }
+    if(!item) {
+        event->ignore();
+        return;
+    }
+    Sample *from = sampleOf(item);
+    Sample *to = target ? sampleOf(target) : nullptr;
+    const QString path = filesOf(item).at(nodeIndex(item)).path;
+    const QList<AttachedFile> &targetFiles = to ? to->files : m_project->files();
+    const bool alreadyThere = std::any_of(targetFiles.begin(), targetFiles.end(),
+                                          [&path](const AttachedFile &file) { return file.path == path; });
+    // The drag is accepted when it enters, where it can be dropped is decided as it moves
+    if(event->type() != QEvent::DragEnter && (to == from || alreadyThere)) {
+        event->ignore();
+        return;
+    }
+    event->setDropAction(Qt::MoveAction);
+    event->accept();
+    if(event->type() == QEvent::Drop) {
+        // The tree is changed after the drag has finished
+        QTimer::singleShot(0, this, [this, from, path, to]() { moveFile(from, path, to); });
+    }
+}
+
+QTreeWidgetItem *ProjectPanel::sampleItem(const Sample *sample) const {
+    for(int row = firstSampleRow(); row < firstReportRow(); row++) {
+        if(objectOf(m_tree->topLevelItem(row)) == sample) {
+            return m_tree->topLevelItem(row);
+        }
+    }
+    return nullptr;
+}
+
+void ProjectPanel::moveFile(Sample *from, const QString &path, Sample *to) {
+    QList<AttachedFile> &source = from ? from->files : m_project->files();
+    QList<AttachedFile> &target = to ? to->files : m_project->files();
+    const auto found = std::find_if(source.begin(), source.end(), [&path](const AttachedFile &file) { return file.path == path; });
+    if(found == source.end()) {
+        return;
+    }
+    const qsizetype index = found - source.begin();
+    // An image open in a tab belongs to its sample, it is closed and opened again from the new place
+    emit fileAboutToBeRemoved(from, path);
+    {
+        const QSignalBlocker blocker(m_tree);
+        target.append(source.takeAt(index));
+        // The item of the file is removed from its old place and the remaining files there renumbered
+        QTreeWidgetItem *fromItem = from ? sampleItem(from) : nullptr;
+        const int fromRow = from ? 0 : firstFileRow();
+        const int count = from ? fromItem->childCount() : m_tree->topLevelItemCount();
+        for(int i = fromRow, fileIndex = 0; i < count; i++) {
+            QTreeWidgetItem *child = from ? fromItem->child(i) : m_tree->topLevelItem(i);
+            if(nodeType(child) != FileNode) {
+                continue;
+            }
+            if(fileIndex == index) {
+                delete child;
+                break;
+            }
+            fileIndex++;
+        }
+        if(fromItem) {
+            renumberChildren(fromItem, FileNode);
+        } else {
+            for(int row = firstFileRow(); row < m_tree->topLevelItemCount(); row++) {
+                m_tree->topLevelItem(row)->setData(0, IndexRole, row - firstFileRow());
+            }
+        }
+        QTreeWidgetItem *fileItem = createFileItem(target.last(), static_cast<int>(target.size() - 1));
+        if(to) {
+            QTreeWidgetItem *toItem = sampleItem(to);
+            toItem->addChild(fileItem);
+            toItem->setExpanded(true);
+        } else {
+            m_tree->addTopLevelItem(fileItem);
+        }
+        m_tree->setCurrentItem(fileItem);
+    }
+    currentItemChanged(m_tree->currentItem());
     emit modified();
 }
 
@@ -1632,27 +1739,42 @@ void ProjectPanel::convertCoincidenceFiles() {
 }
 
 void ProjectPanel::addFiles() {
-    // To the sample, or to the project when its item or one of its files is current
-    QTreeWidgetItem *item = topLevelOf(m_tree->currentItem());
-    Sample *sample = currentSample();
-    if(!sample && nodeType(item) != ProjectNode) {
-        return;
+    if(Sample *sample = m_project ? currentSample() : nullptr) {
+        addFilesTo(sample);
     }
+}
+
+void ProjectPanel::addProjectFiles() {
+    if(m_project) {
+        addFilesTo(nullptr);
+    }
+}
+
+void ProjectPanel::addFilesTo(Sample *sample) {
+    // Files of a sample are under its item after the measurements, those of the project are the last top-level items
     QList<AttachedFile> &files = sample ? sample->files : m_project->files();
-    const QStringList fileNames = QFileDialog::getOpenFileNames(this, "Add Files", projectDirectory());
+    const QStringList fileNames = QFileDialog::getOpenFileNames(this, sample ? "Add Files" : "Add Files to Project",
+                                                                projectDirectory());
     if(fileNames.isEmpty()) {
         return;
     }
+    QTreeWidgetItem *sampleItem = sample ? topLevelOf(m_tree->currentItem()) : nullptr;
     QTreeWidgetItem *lastItem = nullptr;
     QApplication::setOverrideCursor(Qt::WaitCursor);
     for(const QString &fileName : fileNames) {
         const QString path = QFileInfo(fileName).absoluteFilePath();
         files.append(AttachedFile{path, {}, fileChecksum(path)});
         lastItem = createFileItem(files.last(), static_cast<int>(files.size() - 1));
-        item->addChild(lastItem);
+        if(sampleItem) {
+            sampleItem->addChild(lastItem);
+        } else {
+            m_tree->addTopLevelItem(lastItem);
+        }
     }
     QApplication::restoreOverrideCursor();
-    item->setExpanded(true);
+    if(sampleItem) {
+        sampleItem->setExpanded(true);
+    }
     m_tree->setCurrentItem(lastItem);
     emit modified();
 }
@@ -1827,7 +1949,7 @@ void ProjectPanel::addReport() {
     }
     Report *report = m_project->addReport("Report");
     QTreeWidgetItem *item = createReportItem(*report, static_cast<int>(m_project->reportCount() - 1));
-    m_tree->addTopLevelItem(item);
+    m_tree->insertTopLevelItem(firstFileRow() - 1, item); // After the other reports, before the files of the project
     m_tree->setCurrentItem(item);
     emit modified();
     emit reportOpenRequested(report);
@@ -1844,8 +1966,8 @@ void ProjectPanel::removeCurrentReport() {
         const QSignalBlocker blocker(m_tree);
         m_project->removeReport(static_cast<size_t>(index));
         delete item;
-        // Renumbered, the reports are the last top-level items
-        for(int row = firstReportRow(); row < m_tree->topLevelItemCount(); row++) {
+        // Renumbered, the reports are followed by the files of the project
+        for(int row = firstReportRow(); row < firstFileRow(); row++) {
             m_tree->topLevelItem(row)->setData(0, IndexRole, row - firstReportRow());
         }
         m_tree->setCurrentItem(nullptr);
@@ -1921,7 +2043,13 @@ void ProjectPanel::removeCurrentFile() {
         const QSignalBlocker blocker(m_tree);
         filesOf(item).removeAt(nodeIndex(item));
         delete item;
-        renumberChildren(parent, FileNode);
+        if(parent) {
+            renumberChildren(parent, FileNode);
+        } else {
+            for(int row = firstFileRow(); row < m_tree->topLevelItemCount(); row++) { // The files of the project
+                m_tree->topLevelItem(row)->setData(0, IndexRole, row - firstFileRow());
+            }
+        }
         m_tree->setCurrentItem(parent);
     }
     currentItemChanged(parent);

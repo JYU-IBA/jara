@@ -361,6 +361,9 @@ void MainWindow::createActions() {
     m_addFilesAction = new QAction("Add &Files...", this);
     connect(m_addFilesAction, &QAction::triggered, m_projectPanel, &ProjectPanel::addFiles);
 
+    m_addProjectFilesAction = new QAction("Add Files to Pro&ject...", this);
+    connect(m_addProjectFilesAction, &QAction::triggered, m_projectPanel, &ProjectPanel::addProjectFiles);
+
     m_addReportAction = new QAction("Add Re&port", this);
     connect(m_addReportAction, &QAction::triggered, m_projectPanel, &ProjectPanel::addReport);
 
@@ -413,6 +416,7 @@ void MainWindow::createMenus(QMenuBar *menuBar) {
     sampleMenu->addAction(m_addFilesAction);
     sampleMenu->addSeparator();
     sampleMenu->addAction(m_addReportAction);
+    sampleMenu->addAction(m_addProjectFilesAction);
 
     QMenu *experimentMenu = menuBar->addMenu("&Experiment");
     experimentMenu->addAction(m_addSettingsAction);
@@ -477,6 +481,7 @@ void MainWindow::updateWindowState() {
     m_closeAction->setEnabled(open);
     m_addSampleAction->setEnabled(open);
     m_addReportAction->setEnabled(open);
+    m_addProjectFilesAction->setEnabled(open);
     m_removeSampleAction->setEnabled(hasSample);
     m_addFilesAction->setEnabled(hasSample);
     m_addMeasurementsAction->setEnabled(hasSample);

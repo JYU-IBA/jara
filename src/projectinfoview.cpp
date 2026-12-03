@@ -37,7 +37,7 @@ ProjectInfoView::ProjectInfoView(Project *project, QWidget *parent) : QWidget(pa
 
     m_fileTable = new AttachedFileTable(&project->files());
     m_fileTable->setToolTip("Files of the project as a whole. They are added and removed in the project tree, from the "
-                            "context menu of the project.");
+                            "context menu of the tree, and listed last in it.");
     auto *fileGroup = new QGroupBox("Attached files");
     auto *fileLayout = new QVBoxLayout(fileGroup);
     fileLayout->addWidget(m_fileTable);
