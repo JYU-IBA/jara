@@ -91,11 +91,18 @@ struct CoincidenceStatistics {
 // Called after each chunk read with the bytes read and the size of the file, returns false to cancel
 using ReadProgress = std::function<bool(qint64 done, qint64 total)>;
 
-// Reads the signals of the two ADCs of a list-mode file in chunks and returns them in time order. A line with
-// exactly three integers is a signal, all other lines (the header with the metadata of the measurement) are ignored.
+// Lines at the beginning of a list-mode file before the first line that looks like a signal, the header with the metadata
+// of the measurement. Zero when the file has no such line among its first MaxHeaderLines. -1 when the file cannot be
+// read, see errorMessage.
+constexpr qint64 MaxHeaderLines = 100000;
+qint64 evntHeaderLines(const QString &fileName, QString &errorMessage);
+
+// Reads the signals of the two ADCs of a list-mode file in chunks and returns them in time order. The first skipLines
+// lines are skipped unread. After them, a line with exactly three integers is a signal, other lines are ignored.
 class EvntReader {
 public:
-    EvntReader(const QString &fileName, const CoincidenceSettings &settings, qint64 chunkSize = 1 << 22);
+    EvntReader(const QString &fileName, const CoincidenceSettings &settings, qint64 skipLines = 0,
+               qint64 chunkSize = 1 << 22);
     bool open(); // errorString() tells why it failed
     bool next(ListEvent &event); // false at the end of the file, on an error or when cancelled
     void setProgress(const ReadProgress &progress) { m_progress = progress; }
@@ -120,7 +127,9 @@ private:
 
     QFile m_file;
     CoincidenceSettings m_settings;
+    qint64 m_skipLines;
     qint64 m_chunkSize;
+    qint64 m_lines = 0; // Read so far, the skipped ones included
     qint64 m_size = 0;
     qint64 m_bytesRead = 0;
     QByteArray m_partialLine; // Carried over to the next chunk
@@ -184,8 +193,8 @@ struct EvntPreview {
     bool truncated = false; // The file has more signals
     double fractionRead = 1; // Of the bytes of the file
 };
-bool loadEvntFile(const QString &fileName, const CoincidenceSettings &settings, size_t maxSignals, EvntPreview &preview,
-                  QString &errorMessage, const ReadProgress &progress = {});
+bool loadEvntFile(const QString &fileName, const CoincidenceSettings &settings, qint64 skipLines, size_t maxSignals,
+                  EvntPreview &preview, QString &errorMessage, const ReadProgress &progress = {});
 
 // Coincidences of signals in time order
 std::vector<CoincidenceEvent> findCoincidences(std::span<const ListEvent> events, const CoincidenceSettings &settings,
@@ -197,9 +206,12 @@ struct ConversionResult {
     CoincidenceStatistics statistics;
     size_t ignoredLines = 0;
     size_t outOfOrder = 0;
+    bool limited = false; // The file has more coincidences than the maximum, the rest of it may not have been read
 };
+// The first skipLines lines of the list-mode file are skipped, see EvntReader. With maxEvents above zero, at most that
+// many coincidences are written, the first ones in time order, and the file is read only as far as needed for them.
 bool convertEvntFile(const QString &evntPath, const QString &ascPath, const CoincidenceSettings &settings,
-                     ConversionResult &result, QString &errorMessage, const ReadProgress &progress = {},
-                     qint64 chunkSize = 1 << 22);
+                     qint64 skipLines, qint64 maxEvents, ConversionResult &result, QString &errorMessage,
+                     const ReadProgress &progress = {}, qint64 chunkSize = 1 << 22);
 
 #endif // JARA_COINCIDENCE_H

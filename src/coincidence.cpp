@@ -145,8 +145,28 @@ CoincidencePairing coincidencePairingFromId(const QString &id, CoincidencePairin
     return fallback;
 }
 
-EvntReader::EvntReader(const QString &fileName, const CoincidenceSettings &settings, qint64 chunkSize)
-    : m_file(fileName), m_settings(settings), m_chunkSize(std::max<qint64>(chunkSize, 1)) {}
+qint64 evntHeaderLines(const QString &fileName, QString &errorMessage) {
+    QFile file(fileName);
+    if(!file.open(QIODevice::ReadOnly)) {
+        errorMessage = file.errorString();
+        return -1;
+    }
+    for(qint64 lines = 0; lines < MaxHeaderLines && !file.atEnd(); lines++) {
+        QByteArray line = file.readLine();
+        if(line.endsWith('\n')) {
+            line.chop(1);
+        }
+        ListEvent event{};
+        if(parseSignal(line.constData(), line.constData() + line.size(), event)) {
+            return lines;
+        }
+    }
+    return 0;
+}
+
+EvntReader::EvntReader(const QString &fileName, const CoincidenceSettings &settings, qint64 skipLines, qint64 chunkSize)
+    : m_file(fileName), m_settings(settings), m_skipLines(std::max<qint64>(skipLines, 0)),
+      m_chunkSize(std::max<qint64>(chunkSize, 1)) {}
 
 bool EvntReader::open() {
     if(!m_file.open(QIODevice::ReadOnly)) {
@@ -190,7 +210,9 @@ void EvntReader::readChunk() {
         if(lineEnd == end && !m_atEnd) {
             break; // Completed by the next chunk
         }
-        parseLine(p, lineEnd);
+        if(m_lines++ >= m_skipLines) {
+            parseLine(p, lineEnd);
+        }
         p = lineEnd + 1;
     }
     m_partialLine = p < end ? QByteArray(p, end - p) : QByteArray();
@@ -202,9 +224,7 @@ void EvntReader::readChunk() {
 void EvntReader::parseLine(const char *begin, const char *end) {
     ListEvent event{};
     if(!parseSignal(begin, end, event)) {
-        if(skipBlanks(begin, end) != end) {
-            m_ignoredLines++;
-        }
+        m_ignoredLines++; // Empty lines too
         return;
     }
     if(event.adc != m_settings.tofAdc && event.adc != m_settings.energyAdc) {
@@ -335,10 +355,10 @@ void CoincidenceFinder::resolveBlock() {
     m_blockEnd = 0;
 }
 
-bool loadEvntFile(const QString &fileName, const CoincidenceSettings &settings, size_t maxSignals, EvntPreview &preview,
-                  QString &errorMessage, const ReadProgress &progress) {
+bool loadEvntFile(const QString &fileName, const CoincidenceSettings &settings, qint64 skipLines, size_t maxSignals,
+                  EvntPreview &preview, QString &errorMessage, const ReadProgress &progress) {
     preview = {};
-    EvntReader reader(fileName, settings);
+    EvntReader reader(fileName, settings, skipLines);
     reader.setProgress(progress);
     if(!reader.open()) {
         errorMessage = reader.errorString();
@@ -372,9 +392,10 @@ std::vector<CoincidenceEvent> findCoincidences(std::span<const ListEvent> events
 }
 
 bool convertEvntFile(const QString &evntPath, const QString &ascPath, const CoincidenceSettings &settings,
-                     ConversionResult &result, QString &errorMessage, const ReadProgress &progress, qint64 chunkSize) {
+                     qint64 skipLines, qint64 maxEvents, ConversionResult &result, QString &errorMessage,
+                     const ReadProgress &progress, qint64 chunkSize) {
     result = {};
-    EvntReader reader(evntPath, settings, chunkSize);
+    EvntReader reader(evntPath, settings, skipLines, chunkSize);
     reader.setProgress(progress);
     if(!reader.open()) {
         errorMessage = reader.errorString();
@@ -385,9 +406,22 @@ bool convertEvntFile(const QString &evntPath, const QString &ascPath, const Coin
         errorMessage = writer.errorString();
         return false;
     }
-    CoincidenceFinder finder(settings, [&writer](const CoincidenceEvent &event) { writer.write(event); });
+    qint64 written = 0;
+    auto full = [maxEvents, &written]() { return maxEvents > 0 && written >= maxEvents; };
+    CoincidenceFinder finder(settings, [&](const CoincidenceEvent &event) {
+        if(full()) {
+            result.limited = true; // Found past the limit
+            return;
+        }
+        writer.write(event);
+        written++;
+    });
     ListEvent event;
     while(reader.next(event)) {
+        if(full()) {
+            result.limited = true; // The rest of the file is not read
+            break;
+        }
         finder.add(event);
     }
     if(reader.failed()) {
@@ -400,6 +434,7 @@ bool convertEvntFile(const QString &evntPath, const QString &ascPath, const Coin
         return false;
     }
     result.statistics = finder.statistics();
+    result.statistics.events = static_cast<size_t>(written); // The finder also counts the pairs past the limit
     result.ignoredLines = reader.ignoredLines();
     result.outOfOrder = reader.outOfOrder();
     return true;

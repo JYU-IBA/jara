@@ -20,6 +20,7 @@
 #include "spectrumplotwidget.h"
 
 #include <algorithm>
+#include <limits>
 #include <cmath>
 
 #include <QComboBox>
@@ -46,7 +47,12 @@
 
 namespace {
 constexpr int PathRole = Qt::UserRole;
-enum Column { FileColumn, OutputColumn, SampleColumn };
+enum Column { FileColumn, SkipColumn, MaxEventsColumn, OutputColumn, SampleColumn };
+const QString SkipToolTip = QStringLiteral("Lines skipped at the beginning of the file, e.g. its header. At first up to "
+                                           "the first line that looks like a signal: three integers, the ADC, the "
+                                           "channel and the timestamp.");
+const QString MaxEventsToolTip = QStringLiteral("Coincidences written at most, the first ones in time order. The file is "
+                                                "read only as far as needed for them.");
 
 QString displayName(const QString &name) {
     return name.isEmpty() ? QStringLiteral("(unnamed)") : name;
@@ -105,14 +111,16 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     const CoincidencePreferences preferences = Defaults::coincidencePreferences();
     m_previewSignals = preferences.previewSignals;
 
-    m_files = new QTableWidget(0, 3);
-    m_files->setHorizontalHeaderLabels({"Coincidence file", "Writes", "Sample"});
+    m_files = new QTableWidget(0, 5);
+    m_files->setHorizontalHeaderLabels({"Coincidence file", "Skip lines", "Max events", "Writes", "Sample"});
     m_files->horizontalHeader()->setSectionResizeMode(QHeaderView::ResizeToContents);
     m_files->horizontalHeader()->setStretchLastSection(true);
     m_files->verticalHeader()->hide();
     m_files->setSelectionBehavior(QAbstractItemView::SelectRows);
     // Only the written files are edited
     m_files->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
+    m_files->horizontalHeaderItem(SkipColumn)->setToolTip(SkipToolTip);
+    m_files->horizontalHeaderItem(MaxEventsColumn)->setToolTip(MaxEventsToolTip);
     m_files->horizontalHeaderItem(OutputColumn)->setToolTip("The file written, in the directory chosen above unless an "
                                                             "absolute path is given. Double-click to change it.");
     auto *addButton = new QPushButton("Add Files...");
@@ -287,6 +295,14 @@ QString CoincidenceDialog::evntPath(int row) const {
     return m_files->item(row, FileColumn)->data(PathRole).toString();
 }
 
+qint64 CoincidenceDialog::skipLines(int row) const {
+    return static_cast<QSpinBox *>(m_files->cellWidget(row, SkipColumn))->value();
+}
+
+qint64 CoincidenceDialog::maxEvents(int row) const {
+    return static_cast<QSpinBox *>(m_files->cellWidget(row, MaxEventsColumn))->value();
+}
+
 QString CoincidenceDialog::projectFileDirectory() const {
     return m_project.fileName().isEmpty() ? QString() : QFileInfo(m_project.fileName()).absolutePath();
 }
@@ -343,6 +359,25 @@ void CoincidenceDialog::addFiles(const QStringList &fileNames) {
         const QSignalBlocker blocker(m_files);
         m_files->setItem(row, FileColumn, file);
         m_files->setItem(row, OutputColumn, new QTableWidgetItem(ascName(path)));
+        auto *skip = new QSpinBox;
+        skip->setRange(0, std::numeric_limits<int>::max());
+        skip->setToolTip(SkipToolTip);
+        QString error;
+        skip->setValue(static_cast<int>(std::max<qint64>(evntHeaderLines(path, error), 0))); // The preview tells why it cannot be read
+        skip->setKeyboardTracking(false);
+        connect(skip, &QSpinBox::valueChanged, this, [this, skip]() {
+            const int current = m_files->currentRow();
+            if(current >= 0 && m_files->cellWidget(current, SkipColumn) == skip) {
+                m_previewTimer->start();
+            }
+        });
+        m_files->setCellWidget(row, SkipColumn, skip);
+        auto *maxEvents = new QSpinBox;
+        maxEvents->setRange(0, std::numeric_limits<int>::max());
+        maxEvents->setSpecialValueText("All");
+        maxEvents->setGroupSeparatorShown(true);
+        maxEvents->setToolTip(MaxEventsToolTip);
+        m_files->setCellWidget(row, MaxEventsColumn, maxEvents);
         auto *sample = new QComboBox;
         sample->setEditable(true);
         sample->addItems(samples);
@@ -429,15 +464,18 @@ void CoincidenceDialog::updatePreview(bool recalculatePlots) {
         return;
     }
     const QString fileName = evntPath(row);
-    if(fileName != m_loadedFile || !sameReading(m_settings, m_loadedWith)) {
+    const qint64 skip = skipLines(row);
+    if(fileName != m_loadedFile || skip != m_loadedSkip || !sameReading(m_settings, m_loadedWith)) {
         clearPreview(QString());
         QString error;
         FileProgress progress(QString("Reading %1...").arg(QFileInfo(fileName).fileName()), this);
-        if(!loadEvntFile(fileName, m_settings, static_cast<size_t>(m_previewSignals), m_preview, error, progress.callback())) {
+        if(!loadEvntFile(fileName, m_settings, skip, static_cast<size_t>(m_previewSignals), m_preview, error,
+                         progress.callback())) {
             clearPreview(QString("Cannot read %1: %2").arg(QFileInfo(fileName).fileName(), error));
             return;
         }
         m_loadedFile = fileName;
+        m_loadedSkip = skip;
         m_loadedWith = m_settings;
     }
 
@@ -537,7 +575,8 @@ void CoincidenceDialog::accept() {
         FileProgress progress(QString("Converting %1 (%2/%3)...").arg(name).arg(row + 1).arg(m_files->rowCount()), this);
         ConversionResult result;
         QString error;
-        if(!convertEvntFile(fileName, outputs.at(row), m_settings, result, error, progress.callback())) {
+        if(!convertEvntFile(fileName, outputs.at(row), m_settings, skipLines(row), maxEvents(row), result, error,
+                            progress.callback())) {
             if(progress.wasCanceled()) {
                 break;
             }
@@ -546,6 +585,9 @@ void CoincidenceDialog::accept() {
         }
         m_converted.append({outputs.at(row), static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn))->currentText().trimmed()});
         QString line = QString("%1: %2 coincidences").arg(name, count(result.statistics.events));
+        if(result.limited) {
+            line += QStringLiteral(" (limited to the maximum)");
+        }
         if(result.outOfOrder > 0) {
             line += QString(", %1 signals out of order dropped").arg(count(result.outOfOrder));
         }

@@ -43,6 +43,9 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Import Event Data skips the header of each coincidence file: **Skip lines** in the list of files starts at the number
+  of lines before the first line that looks like a signal and can be edited. **Max events** limits the coincidences
+  written from each file.
 - The data file of a measurement is read once and shared by the tabs and windows using it (histogram, spectra, depth
   profiles, split analyses, calibrations), and freed when none of them is open. A changed file is not read again until
   the data is reloaded.

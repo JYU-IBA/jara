@@ -5,9 +5,15 @@ measurement files (`*.asc`) and adds them to samples.
 
 ## List-mode files
 
-A list-mode file has one signal per line: the ADC number, the channel and the timestamp in clock ticks. Only lines
-with exactly three integers are read; the header with the metadata of the measurement, and any other line, is
-ignored. Files are read in chunks and processed as a stream, so their length is not limited by memory.
+A list-mode file has one signal per line: the ADC number, the channel and the timestamp in clock ticks. The header
+with the metadata of the measurement at the beginning of the file is skipped: **Skip lines** in the list of files is
+at first the number of lines before the first line that looks like a signal, exactly three integers, and can be
+changed, e.g. when a line of the header happens to look like one. After the skipped lines, only lines with exactly
+three integers are read, other lines are ignored and counted in the preview. Files are read in chunks and processed as
+a stream, so their length is not limited by memory.
+
+**Max events** in the list of files limits the coincidences written from a file, **All** by default. The first ones in
+time order are written, and the file is read only as far as needed for them.
 
 ## Coincidence parameters
 

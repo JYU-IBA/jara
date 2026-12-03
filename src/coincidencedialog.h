@@ -57,6 +57,8 @@ public:
 
 private:
     QString evntPath(int row) const;
+    qint64 skipLines(int row) const; // Of the coincidence file, before its signals
+    qint64 maxEvents(int row) const; // Coincidences written at most, 0 for all
     // The written file: the name in the Writes column, with .asc added when it has no suffix, in the chosen directory
     // unless it is an absolute path
     QString outputPath(int row) const;
@@ -91,6 +93,7 @@ private:
 
     // The beginning of the file shown in the preview, and the parameters it was read with
     QString m_loadedFile;
+    qint64 m_loadedSkip = 0;
     CoincidenceSettings m_loadedWith;
     EvntPreview m_preview;
     std::vector<ToFEEvent> m_plotEvents; // x the time difference, y the ToF channel
