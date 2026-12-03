@@ -120,10 +120,12 @@ constexpr double MaxScatteringAngle = 180 * Units::Degree;
 // Parameters of an experiment, shared by the measurements assigned to them. More parameters will be added.
 struct ExperimentalSettings {
     QString name;
-    double beamEnergy = 0; // J
+    // The defaults are round values of a typical ToF-ERDA geometry, to be replaced by those of the experiment.
+    // There is no default ion.
+    double beamEnergy = 10 * Units::Megaelectronvolt; // J
     int beamZ = 0; // Incident ion, always a specific isotope
     int beamA = 0;
-    double incidentAngle = MinIncidentAngle; // rad
+    double incidentAngle = 20 * Units::Degree; // rad
 };
 
 // Element of a material, with its natural isotopic composition
@@ -199,17 +201,18 @@ struct AngleCalibration {
 // Parameters of the detector, shared by the measurements assigned to them
 struct DetectorSettings {
     QString name;
-    double scatteringAngle = MinScatteringAngle; // rad, scattering/recoil angle
-    double tofLength = 0; // m
-    double tofSlope = 0; // s/ch, not negative. ToF calibration t = slope * channel + offset
+    // The defaults are round values of a typical ToF-ERDA detector, to be replaced by those of the detector
+    double scatteringAngle = 40 * Units::Degree; // rad, scattering/recoil angle
+    double tofLength = 1.0; // m
+    double tofSlope = 0; // s/ch, not negative. ToF calibration t = slope * channel + offset, zero when not calibrated
     double tofOffset = 0; // s
     // Foil of the first timing detector. Particles lose energy in it before their time of flight is measured.
     Material foilMaterial = carbon();
     double foilThickness = DefaultFoilThickness; // kg/m²
     QList<EfficiencyCurve> efficiencies; // At most one for each isotope, isotopes without one are detected fully
     CoincidenceSettings coincidence; // For converting list-mode (*.evnt) files
-    double detectorDistance = 0; // m, from the sample to the window of the energy detector
-    double windowWidth = 0; // m, of the detector window in the scattering plane
+    double detectorDistance = 1.0; // m, from the sample to the window of the energy detector
+    double windowWidth = 10 * Units::Millimetre; // m, of the detector window in the scattering plane
     AngleCalibration angleCalibration;
     // The calibration and the geometry give each event an angle, see anglecalibration.h
     bool hasAngleCalibration() const { return angleCalibration.valid && detectorDistance > 0 && windowWidth > 0; }

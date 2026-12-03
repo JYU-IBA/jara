@@ -76,6 +76,8 @@ signals:
     void editingFinished(); // A field was left or Enter was pressed after changed() was emitted
 
 private:
+    void showWindow(); // Of the settings, without signals
+
     CoincidenceSettings *m_settings = nullptr;
     bool m_edited = false;
     QFormLayout *m_layout;

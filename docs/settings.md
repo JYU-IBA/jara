@@ -10,6 +10,11 @@ from JSON files or from other projects (Experiment → Import...).
 Angles are measured from the sample surface. The geometry is IBM: the exit angle is the scattering angle minus the
 incident angle.
 
+Until File → Preferences has defaults of your own, new settings start from round values of a typical ToF-ERDA
+setup, to be replaced by those of the experiment: beam energy 10 MeV with no incident ion, incident angle 20°,
+scattering angle 40°, ToF length 1 m, a 3 µg/cm² carbon foil, detector distance 1 m and window width 10 mm. The ToF
+calibration and the coincidence window are not set.
+
 ## Experimental settings
 
 **Beam**

@@ -933,12 +933,15 @@ const EfficiencyCurve *findEfficiency(const QList<EfficiencyCurve> &curves, int 
 
 namespace {
 QJsonObject coincidenceToJson(const CoincidenceSettings &settings) {
-    return QJsonObject{{"tofAdc", settings.tofAdc},
-                       {"energyAdc", settings.energyAdc},
-                       {"trigger", settings.triggerIsEnergy ? "energy" : "tof"},
-                       {"window", QJsonArray{settings.windowLow, settings.windowHigh}},
-                       {"reorderSpan", settings.reorderSpan},
-                       {"pairing", coincidencePairingId(settings.pairing)}};
+    QJsonObject json{{"tofAdc", settings.tofAdc},
+                     {"energyAdc", settings.energyAdc},
+                     {"trigger", settings.triggerIsEnergy ? "energy" : "tof"},
+                     {"reorderSpan", settings.reorderSpan},
+                     {"pairing", coincidencePairingId(settings.pairing)}};
+    if(settings.hasWindow()) { // Left out when not set
+        json["window"] = QJsonArray{settings.windowLow, settings.windowHigh};
+    }
+    return json;
 }
 
 QJsonObject angleCalibrationToJson(const AngleCalibration &calibration) {

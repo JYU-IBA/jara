@@ -1898,7 +1898,7 @@ const Measurement *ProjectPanel::addMeasurementsTo(Sample *sample, const QString
             last = existing;
             continue;
         }
-        // "erda2_666.asc" is named "erda2_666"
+        // "sample_01.asc" is named "sample_01"
         const bool asc = fileInfo.suffix().compare(QLatin1String("asc"), Qt::CaseInsensitive) == 0;
         auto measurement = std::make_unique<Measurement>(asc ? fileInfo.completeBaseName() : fileInfo.fileName(),
                                                          QString(), path);

@@ -50,7 +50,7 @@ QString displayName(const QString &name) {
     return name.isEmpty() ? QStringLiteral("(unnamed)") : name;
 }
 
-// "erda2_843.evnt" is written to "erda2_843.asc" in the same folder
+// "sample_01.evnt" is written to "sample_01.asc" in the same folder
 QString ascPath(const QString &evntPath) {
     const QFileInfo info(evntPath);
     return info.dir().filePath(info.completeBaseName() + QStringLiteral(".asc"));
@@ -231,6 +231,7 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     });
     connect(m_detectorCombo, &QComboBox::currentIndexChanged, this, &CoincidenceDialog::updateDetector);
     connect(m_settingsEditor, &CoincidenceSettingsEditor::changed, m_previewTimer, qOverload<>(&QTimer::start));
+    connect(m_settingsEditor, &CoincidenceSettingsEditor::changed, this, &CoincidenceDialog::updateConvertButton);
     connect(m_marginSpin, &QSpinBox::valueChanged, m_previewTimer, qOverload<>(&QTimer::start));
     connect(m_previewTimer, &QTimer::timeout, this, [this]() { updatePreview(); });
     connect(refreshButton, &QPushButton::clicked, this, [this]() { updatePreview(true); });
@@ -325,7 +326,7 @@ void CoincidenceDialog::updateDetector() {
 }
 
 void CoincidenceDialog::updateConvertButton() {
-    bool ready = m_files->rowCount() > 0 && m_settings.hasAdcs();
+    bool ready = m_files->rowCount() > 0 && m_settings.hasAdcs() && m_settings.hasWindow();
     for(int row = 0; row < m_files->rowCount() && ready; row++) {
         ready = !static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn))->currentText().trimmed().isEmpty();
     }
@@ -356,6 +357,7 @@ void CoincidenceDialog::moveWindowEdge(int marker, double x) {
         m_settings.windowLow = std::min(m_settings.windowLow, edge - 1);
     }
     m_settingsEditor->setSettings(&m_settings);
+    updateConvertButton();
     updatePreview();
 }
 
@@ -392,7 +394,7 @@ void CoincidenceDialog::updatePreview(bool recalculatePlots) {
     if(!covered) {
         m_plotted = m_settings;
         m_plotted.windowLow -= margin;
-        m_plotted.windowHigh += margin;
+        m_plotted.windowHigh = std::max(m_plotted.windowHigh + margin, m_plotted.windowLow); // At least a tick
         m_plotted.pairing = CoincidencePairing::AllCombinations;
         CoincidenceStatistics statistics;
         const std::vector<CoincidenceEvent> pairs = findCoincidences(m_preview.events, m_plotted, statistics);
@@ -413,7 +415,7 @@ void CoincidenceDialog::updatePreview(bool recalculatePlots) {
         m_distribution->setCurves(1, {curve}, SpectrumPlotWidget::ViewChange::ShowAll);
         m_hasPlot = true;
     }
-    // At the edges of the bins of the ends, which are included
+    // At the edges of the bins of the ends, which are included. Without a window both are at zero.
     const double low = static_cast<double>(m_settings.windowLow);
     const double high = static_cast<double>(m_settings.windowHigh + 1);
     m_histogram->setVerticalMarkers({low, high});
@@ -423,7 +425,11 @@ void CoincidenceDialog::updatePreview(bool recalculatePlots) {
     findCoincidences(m_preview.events, m_settings, statistics);
     const QString trigger = m_settings.triggerIsEnergy ? QStringLiteral("E") : QStringLiteral("ToF");
     const QString partner = m_settings.triggerIsEnergy ? QStringLiteral("ToF") : QStringLiteral("E");
-    QString text = m_preview.truncated
+    QString text = m_settings.hasWindow() ? QString()
+                                          : QStringLiteral("<b>The window is not set.</b> Drag its edges from zero to "
+                                                           "the peak of the time differences, widening the plot to "
+                                                           "find it, or enter them. ");
+    text += m_preview.truncated
                            ? QString("In the first %1 % of the file: ").arg(QLocale().toString(100 * m_preview.fractionRead, 'f', 1))
                            : QString();
     text += QString("%1 %2 and %3 %4 signals, %5 lines ignored")

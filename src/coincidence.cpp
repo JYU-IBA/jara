@@ -117,9 +117,11 @@ QString coincidenceText(const CoincidenceSettings &settings) {
             pairing = QStringLiteral("all combinations");
             break;
     }
-    return QString("ToF ADC %1, E ADC %2, %3 triggers, window %4…%5 ticks, %6")
-            .arg(adc(settings.tofAdc), adc(settings.energyAdc), settings.triggerIsEnergy ? "E" : "ToF",
-                 tick(settings.windowLow), tick(settings.windowHigh), pairing);
+    const QString window = settings.hasWindow()
+                                   ? QString("window %1…%2 ticks").arg(tick(settings.windowLow), tick(settings.windowHigh))
+                                   : QStringLiteral("window not set");
+    return QString("ToF ADC %1, E ADC %2, %3 triggers, %4, %5")
+            .arg(adc(settings.tofAdc), adc(settings.energyAdc), settings.triggerIsEnergy ? "E" : "ToF", window, pairing);
 }
 
 QString coincidencePairingId(CoincidencePairing pairing) {

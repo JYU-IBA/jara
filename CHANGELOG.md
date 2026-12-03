@@ -43,6 +43,12 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   the project information. They are added with **Add Files to Project...** in the context menu of the tree or the
   Sample menu. Attached files can be dragged between samples and the project: dropped on a sample or an item under it
   they move to that sample, dropped anywhere else to the project.
+- New settings start from round values of a typical ToF-ERDA setup until File → Preferences has defaults of its own:
+  beam energy 10 MeV (no incident ion), incident angle 20°, scattering angle 40°, ToF length 1 m, detector distance
+  1 m and window width 10 mm. They were zero, or the minimum allowed. The ToF calibration is still not set.
+- The coincidence window of new detector settings is not set at first, as it depends on the detector system. Files
+  cannot be converted before it is set; in the Import Event Data dialog both of its edges start at zero and can be
+  dragged to the peak of the time differences.
 
 ## [0.2.2] - 2026-11-25
 

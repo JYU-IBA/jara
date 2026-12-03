@@ -61,6 +61,9 @@ void setValueSilently(QDoubleSpinBox *spinBox, double value) {
     spinBox->setValue(value / spinBox->property(UnitProperty).toDouble());
 }
 
+// Value of the coincidence window spin boxes shown as not set, below the range of the window
+constexpr int WindowNotSet = -2000000001;
+
 // ADC number in list-mode files, -1 is shown as not set
 QSpinBox *createAdcSpinBox() {
     auto *spinBox = new QSpinBox;
@@ -184,8 +187,11 @@ CoincidenceSettingsEditor::CoincidenceSettingsEditor(QWidget *parent) : QWidget(
     m_triggerCombo->addItem("E", true);
     m_triggerCombo->addItem("ToF", false);
     m_triggerCombo->setToolTip("Time differences are measured from the signals of this ADC");
-    m_lowSpin = tickSpinBox(-2000000000);
-    m_highSpin = tickSpinBox(-2000000000);
+    // One below the range of the window is shown as not set
+    m_lowSpin = tickSpinBox(WindowNotSet);
+    m_highSpin = tickSpinBox(WindowNotSet);
+    m_lowSpin->setSpecialValueText("Not set");
+    m_highSpin->setSpecialValueText("Not set");
     m_lowSpin->setToolTip("Timestamp of the other ADC minus the trigger's, both ends included");
     m_highSpin->setToolTip(m_lowSpin->toolTip());
     m_reorderSpin = tickSpinBox(0);
@@ -226,15 +232,28 @@ CoincidenceSettingsEditor::CoincidenceSettingsEditor(QWidget *parent) : QWidget(
         m_settings->energyAdc = value;
         edited();
     });
-    // The window is kept low ≤ high by moving the other end
+    // The window is kept low ≤ high by moving the other end. Setting one end of a window not set sets the other to
+    // the same, and clearing one end clears both.
     connect(m_lowSpin, &QSpinBox::valueChanged, this, [this, edited](int value) {
-        m_settings->windowLow = value;
-        m_highSpin->setValue(std::max(m_highSpin->value(), value));
+        if(value == WindowNotSet) {
+            m_settings->clearWindow();
+            showWindow();
+        } else {
+            m_settings->windowLow = value;
+            m_settings->windowHigh = m_highSpin->value() == WindowNotSet ? value : std::max<qint64>(m_settings->windowHigh, value);
+            showWindow();
+        }
         edited();
     });
     connect(m_highSpin, &QSpinBox::valueChanged, this, [this, edited](int value) {
-        m_settings->windowHigh = value;
-        m_lowSpin->setValue(std::min(m_lowSpin->value(), value));
+        if(value == WindowNotSet) {
+            m_settings->clearWindow();
+            showWindow();
+        } else {
+            m_settings->windowHigh = value;
+            m_settings->windowLow = m_lowSpin->value() == WindowNotSet ? value : std::min<qint64>(m_settings->windowLow, value);
+            showWindow();
+        }
         edited();
     });
     connect(m_reorderSpin, &QSpinBox::valueChanged, this, [this, edited](int value) {
@@ -268,11 +287,18 @@ void CoincidenceSettingsEditor::setSettings(CoincidenceSettings *settings) {
     };
     show(m_tofAdcSpin, [&](QSpinBox *spinBox) { spinBox->setValue(settings->tofAdc); });
     show(m_energyAdcSpin, [&](QSpinBox *spinBox) { spinBox->setValue(settings->energyAdc); });
-    show(m_lowSpin, [&](QSpinBox *spinBox) { spinBox->setValue(static_cast<int>(settings->windowLow)); });
-    show(m_highSpin, [&](QSpinBox *spinBox) { spinBox->setValue(static_cast<int>(settings->windowHigh)); });
+    showWindow();
     show(m_reorderSpin, [&](QSpinBox *spinBox) { spinBox->setValue(static_cast<int>(std::min<qint64>(settings->reorderSpan, 2000000000))); });
     show(m_triggerCombo, [&](QComboBox *combo) { combo->setCurrentIndex(settings->triggerIsEnergy ? 0 : 1); });
     show(m_pairingCombo, [&](QComboBox *combo) { combo->setCurrentIndex(combo->findData(static_cast<int>(settings->pairing))); });
+}
+
+void CoincidenceSettingsEditor::showWindow() {
+    const bool set = m_settings->hasWindow();
+    for(auto [spinBox, value] : {std::pair{m_lowSpin, m_settings->windowLow}, std::pair{m_highSpin, m_settings->windowHigh}}) {
+        const QSignalBlocker blocker(spinBox);
+        spinBox->setValue(set ? static_cast<int>(value) : WindowNotSet);
+    }
 }
 
 void CoincidenceSettingsEditor::setAdcsVisible(bool visible) {

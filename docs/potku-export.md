@@ -19,7 +19,7 @@ as they are.
 
 - **Samples and measurements**, in their order, as `Sample_NN-name` and `Measurement_NN-name` directories. Characters
   that are not allowed in file names, and dots, which separate the parts of Potku's cut file names, are replaced with
-  `_` (`tofe_2780.asc` becomes `tofe_2780_asc`). The description of a measurement is kept.
+  `_` (`sample_01.asc` becomes `sample_01_asc`). The description of a measurement is kept.
 - **Data**: a copy of each measurement file as Potku reads it, whole numbers only and without comment lines. A third
   column (the timing of the [angle calibration](angle-calibration.md)) is kept. Values that are not whole numbers are
   rounded and reported. Measurements whose data file cannot be read are left out.

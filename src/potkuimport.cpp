@@ -188,6 +188,10 @@ QList<EfficiencyCurve> efficienciesFrom(const QDir &dir, const QString &where, Q
 DetectorSettings detectorFrom(const QJsonObject &json, const QDir &detectorDirectory, const QString &where,
                               QStringList &warnings) {
     DetectorSettings detector;
+    // Not the defaults of new settings: what Potku does not give is left at zero
+    detector.tofLength = 0;
+    detector.detectorDistance = 0;
+    detector.windowWidth = 0;
     detector.scatteringAngle = json["detector_theta"].toDouble() * Units::Degree;
     detector.tofSlope = json["tof_slope"].toDouble();
     detector.tofOffset = json["tof_offset"].toDouble();

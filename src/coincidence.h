@@ -47,18 +47,24 @@ struct CoincidenceSettings {
     int tofAdc = -1; // ADC numbers, -1 when not set
     int energyAdc = -1;
     bool triggerIsEnergy = true; // Otherwise ToF triggers
-    // Window of the partner's timestamp minus the trigger's, both ends included
-    qint64 windowLow = -600;
-    qint64 windowHigh = -440;
+    // Window of the partner's timestamp minus the trigger's, both ends included. It depends on the delays of the
+    // detector system and is not set at first: an empty window (low above high) finds no coincidences.
+    qint64 windowLow = 0;
+    qint64 windowHigh = -1;
     // Signals are put in time order in a buffer this long. A signal later than this compared to newer signals in the
     // file is dropped as out of order.
     qint64 reorderSpan = 10000000;
     CoincidencePairing pairing = CoincidencePairing::ClosestToCentre;
 
     bool hasAdcs() const { return tofAdc >= 0 && energyAdc >= 0 && tofAdc != energyAdc; }
+    bool hasWindow() const { return windowLow <= windowHigh; }
+    void clearWindow() {
+        windowLow = 0;
+        windowHigh = -1;
+    }
 };
 
-// "ToF ADC 1, E ADC 0, E triggers, window −600…−440 ticks, one-to-one", without the reorder span
+// "ToF ADC 1, E ADC 0, E triggers, window −50…50 ticks, one-to-one", without the reorder span
 QString coincidenceText(const CoincidenceSettings &settings);
 
 struct ListEvent {

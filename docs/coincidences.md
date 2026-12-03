@@ -19,7 +19,8 @@ are in clock ticks.
 - **Trigger**: E or ToF. Time differences are measured from the signals of this ADC.
 - **Window low** and **high**: a signal of the other ADC is in coincidence with a trigger signal when its timestamp
   minus the trigger's is inside the window (both ends included). All signals in the window are considered, the search
-  is not limited to the next few lines.
+  is not limited to the next few lines. The window depends on the delays of the detector system and is not set at first;
+  files cannot be converted without it.
 - **Reorder span**: signals are put in time order in a buffer this long. A signal that comes in the file later than
   this after newer signals is dropped and counted as out of order.
 - **Pairing**: when a trigger has several signals in its window, or a signal is in the window of several triggers:
@@ -41,7 +42,9 @@ the detector settings). They are stored in the detector settings when the files 
 The plots show the time differences of the selected file over the window and some more on both sides: against the
 ToF channel, and below that as a distribution with one bin per tick. The distribution's vertical axis follows the
 bins in view; its scale (logarithmic by default) is changed from its context menu and remembered. The window is
-marked in both plots, and its edges can be dragged with the mouse, which changes the window low and high. The plots
+marked in both plots, and its edges can be dragged with the mouse, which changes the window low and high. When the
+window is not set, both edges are at zero: drag them to the peak of the time differences, widening the plot around the
+window if the peak is not in view. The plots
 are calculated again only when the window no longer fits in them, so that the zoom is kept; **Refresh Plots**
 calculates them again for the current window and margin. Below the plots are the counts of signals, of pairs in the window and of
 ambiguous signals, and the number of coincidences with the pairing. Long files are previewed from their beginning,
