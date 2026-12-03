@@ -32,12 +32,15 @@ are in clock ticks.
 
 ## The dialog
 
-The files are listed with the `.asc` file written for each, next to the `.evnt` file with the same name, and the
-sample it is added to: an existing sample, or a new name, which creates a sample. Files go to the current sample by
+The files are listed with the `.asc` file written for each and the sample it is added to: an existing sample, or a
+new name, which creates a sample. **Write to** chooses where the files are written: next to the `.evnt` files, or in
+the project directory, the folder of the project file (once the project has been saved). The choice is remembered.
+The written file is named after the `.evnt` file by default; double-click it in the list to change it. A name is put in
+the chosen directory, `.asc` is added when it has no extension, and an absolute path is used as it is. Files go to the current sample by
 default, otherwise to a new sample named after the file.
 
-The coincidence parameters start from the chosen detector settings and can be changed in the dialog (the ADCs only in
-the detector settings). They are stored in the detector settings when the files are converted.
+The coincidence parameters, the ADCs included, start from the chosen detector settings and can be changed in the
+dialog. They are stored in the detector settings when the files are converted.
 
 The plots show the time differences of the selected file over the window and some more on both sides: against the
 ToF channel, and below that as a distribution with one bin per tick. The distribution's vertical axis follows the

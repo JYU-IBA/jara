@@ -37,7 +37,9 @@
 #include <QProgressDialog>
 #include <QPushButton>
 #include <QSpinBox>
+#include <QSignalBlocker>
 #include <QSplitter>
+#include <QStandardItemModel>
 #include <QTableWidget>
 #include <QTimer>
 #include <QVBoxLayout>
@@ -50,10 +52,9 @@ QString displayName(const QString &name) {
     return name.isEmpty() ? QStringLiteral("(unnamed)") : name;
 }
 
-// "sample_01.evnt" is written to "sample_01.asc" in the same folder
-QString ascPath(const QString &evntPath) {
-    const QFileInfo info(evntPath);
-    return info.dir().filePath(info.completeBaseName() + QStringLiteral(".asc"));
+// "sample_01.evnt" is written to "sample_01.asc" by default
+QString ascName(const QString &evntPath) {
+    return QFileInfo(evntPath).completeBaseName() + QStringLiteral(".asc");
 }
 
 QString count(size_t n) {
@@ -110,24 +111,41 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     m_files->horizontalHeader()->setStretchLastSection(true);
     m_files->verticalHeader()->hide();
     m_files->setSelectionBehavior(QAbstractItemView::SelectRows);
-    m_files->setEditTriggers(QAbstractItemView::NoEditTriggers);
+    // Only the written files are edited
+    m_files->setEditTriggers(QAbstractItemView::DoubleClicked | QAbstractItemView::EditKeyPressed | QAbstractItemView::SelectedClicked);
+    m_files->horizontalHeaderItem(OutputColumn)->setToolTip("The file written, in the directory chosen above unless an "
+                                                            "absolute path is given. Double-click to change it.");
     auto *addButton = new QPushButton("Add Files...");
     auto *removeButton = new QPushButton("Remove");
     auto *fileButtons = new QHBoxLayout;
     fileButtons->addWidget(addButton);
     fileButtons->addWidget(removeButton);
     fileButtons->addStretch();
+    m_destinationCombo = new QComboBox;
+    m_destinationCombo->addItem("Next to the coincidence files", false);
+    m_destinationCombo->addItem("Project directory", true);
+    if(projectFileDirectory().isEmpty()) {
+        // Not available before the project is saved
+        auto *model = qobject_cast<QStandardItemModel *>(m_destinationCombo->model());
+        model->item(1)->setEnabled(false);
+        model->item(1)->setToolTip("Save the project first");
+    } else {
+        m_destinationCombo->setItemData(1, projectFileDirectory(), Qt::ToolTipRole);
+        m_destinationCombo->setCurrentIndex(preferences.writeToProjectDirectory ? 1 : 0);
+    }
+    auto *destinationForm = createFormLayout();
+    destinationForm->setContentsMargins(0, 0, 0, 0);
+    destinationForm->addRow("Write to:", m_destinationCombo);
     auto *filesGroup = new QGroupBox("Files");
     auto *filesLayout = new QVBoxLayout(filesGroup);
+    filesLayout->addLayout(destinationForm);
     filesLayout->addWidget(m_files);
     filesLayout->addLayout(fileButtons);
 
     m_detectorCombo = new QComboBox;
     for(size_t i = 0; i < m_project.detectorCount(); i++) {
         const CoincidenceSettings &settings = m_project.detector(i)->coincidence;
-        const QString adcs = settings.hasAdcs() ? QString("ToF ADC %1, E ADC %2").arg(settings.tofAdc).arg(settings.energyAdc)
-                                                : QStringLiteral("ADCs not set");
-        m_detectorCombo->addItem(QString("%1 (%2)").arg(displayName(m_project.detector(i)->name), adcs), static_cast<int>(i));
+        m_detectorCombo->addItem(displayName(m_project.detector(i)->name), static_cast<int>(i));
         if(settings.hasAdcs() && !detector()->coincidence.hasAdcs()) {
             m_detectorCombo->setCurrentIndex(m_detectorCombo->count() - 1); // The first one with ADCs
         }
@@ -135,7 +153,6 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     m_detectorNote = new QLabel;
     m_detectorNote->setWordWrap(true);
     m_settingsEditor = new CoincidenceSettingsEditor;
-    m_settingsEditor->setAdcsVisible(false); // Edited in the detector settings
     m_marginSpin = new QSpinBox;
     m_marginSpin->setRange(0, 1000000);
     m_marginSpin->setSuffix(" ticks");
@@ -157,8 +174,8 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
     plotForm->setContentsMargins(0, 0, 0, 0);
     plotForm->addRow("Plot shown around the window:", m_marginSpin);
 
-    auto *note = new QLabel("The files are written next to the coincidence files with ToF and E channels and the time "
-                            "difference, and added as measurements to their samples. New sample names create samples.");
+    auto *note = new QLabel("The files are written with ToF and E channels and the time difference, and added as "
+                            "measurements to their samples. New sample names create samples.");
     note->setWordWrap(true);
 
     auto *left = new QWidget;
@@ -229,6 +246,17 @@ CoincidenceDialog::CoincidenceDialog(Project &project, const Sample *currentSamp
             updatePreview();
         }
     });
+    connect(m_destinationCombo, &QComboBox::currentIndexChanged, this, [this]() {
+        CoincidencePreferences preferences = Defaults::coincidencePreferences();
+        preferences.writeToProjectDirectory = m_destinationCombo->currentData().toBool();
+        Defaults::setCoincidencePreferences(preferences);
+        updateOutputPaths();
+    });
+    connect(m_files, &QTableWidget::itemChanged, this, [this](QTableWidgetItem *item) {
+        if(item->column() == OutputColumn) {
+            updateOutputPaths();
+        }
+    });
     connect(m_detectorCombo, &QComboBox::currentIndexChanged, this, &CoincidenceDialog::updateDetector);
     connect(m_settingsEditor, &CoincidenceSettingsEditor::changed, m_previewTimer, qOverload<>(&QTimer::start));
     connect(m_settingsEditor, &CoincidenceSettingsEditor::changed, this, &CoincidenceDialog::updateConvertButton);
@@ -259,6 +287,33 @@ QString CoincidenceDialog::evntPath(int row) const {
     return m_files->item(row, FileColumn)->data(PathRole).toString();
 }
 
+QString CoincidenceDialog::projectFileDirectory() const {
+    return m_project.fileName().isEmpty() ? QString() : QFileInfo(m_project.fileName()).absolutePath();
+}
+
+QString CoincidenceDialog::outputPath(int row) const {
+    QString name = m_files->item(row, OutputColumn)->text().trimmed();
+    if(name.isEmpty()) {
+        name = ascName(evntPath(row));
+    } else if(QFileInfo(name).suffix().isEmpty()) {
+        name += QStringLiteral(".asc");
+    }
+    const bool project = m_destinationCombo->currentData().toBool() && !projectFileDirectory().isEmpty();
+    const QDir directory(project ? projectFileDirectory() : QFileInfo(evntPath(row)).absolutePath());
+    return QDir::cleanPath(directory.absoluteFilePath(name));
+}
+
+void CoincidenceDialog::updateOutputPaths() {
+    const QSignalBlocker blocker(m_files); // Setting the tooltips changes the items
+    for(int row = 0; row < m_files->rowCount(); row++) {
+        QTableWidgetItem *output = m_files->item(row, OutputColumn);
+        if(output->text().trimmed().isEmpty()) {
+            output->setText(ascName(evntPath(row)));
+        }
+        output->setToolTip(outputPath(row));
+    }
+}
+
 void CoincidenceDialog::chooseFiles() {
     const QStringList fileNames = QFileDialog::getOpenFileNames(this, "Add Coincidence Files", projectDirectory(),
                                                                 "Coincidence files (*.evnt);;All files (*)");
@@ -284,10 +339,10 @@ void CoincidenceDialog::addFiles(const QStringList &fileNames) {
         auto *file = new QTableWidgetItem(QFileInfo(path).fileName());
         file->setData(PathRole, path);
         file->setToolTip(path);
+        file->setFlags(file->flags() & ~Qt::ItemIsEditable);
+        const QSignalBlocker blocker(m_files);
         m_files->setItem(row, FileColumn, file);
-        auto *output = new QTableWidgetItem(QFileInfo(ascPath(path)).fileName());
-        output->setToolTip(ascPath(path));
-        m_files->setItem(row, OutputColumn, output);
+        m_files->setItem(row, OutputColumn, new QTableWidgetItem(ascName(path)));
         auto *sample = new QComboBox;
         sample->setEditable(true);
         sample->addItems(samples);
@@ -296,6 +351,7 @@ void CoincidenceDialog::addFiles(const QStringList &fileNames) {
         connect(sample, &QComboBox::currentTextChanged, this, &CoincidenceDialog::updateConvertButton);
         m_files->setCellWidget(row, SampleColumn, sample);
     }
+    updateOutputPaths();
     if(m_files->currentRow() < 0 && m_files->rowCount() > 0) {
         m_files->setCurrentCell(0, FileColumn);
     }
@@ -318,14 +374,14 @@ void CoincidenceDialog::updateDetector() {
     const DetectorSettings *detector = this->detector();
     m_settings = detector ? detector->coincidence : CoincidenceSettings();
     m_settingsEditor->setSettings(detector ? &m_settings : nullptr);
-    m_detectorNote->setText(detector ? "Set the ToF and E ADCs in the detector settings."
-                                     : "Add detector settings with the ToF and E ADCs to the project first.");
-    m_detectorNote->setVisible(!m_settings.hasAdcs());
+    m_detectorNote->setText(detector ? "Set the ToF and E ADCs, two different ones."
+                                     : "Add detector settings to the project first.");
     updateConvertButton();
     updatePreview();
 }
 
 void CoincidenceDialog::updateConvertButton() {
+    m_detectorNote->setVisible(!m_settings.hasAdcs());
     bool ready = m_files->rowCount() > 0 && m_settings.hasAdcs() && m_settings.hasWindow();
     for(int row = 0; row < m_files->rowCount() && ready; row++) {
         ready = !static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn))->currentText().trimmed().isEmpty();
@@ -446,9 +502,22 @@ void CoincidenceDialog::updatePreview(bool recalculatePlots) {
 
 void CoincidenceDialog::accept() {
     QStringList existing;
+    QStringList outputs;
     for(int row = 0; row < m_files->rowCount(); row++) {
-        if(QFileInfo::exists(ascPath(evntPath(row)))) {
-            existing.append(QFileInfo(ascPath(evntPath(row))).fileName());
+        const QString output = outputPath(row);
+        if(output == QDir::cleanPath(evntPath(row))) {
+            QMessageBox::warning(this, "Import Event Data",
+                                 QString("%1 would be written over itself. Choose another file to write.").arg(output));
+            return;
+        }
+        if(outputs.contains(output)) {
+            QMessageBox::warning(this, "Import Event Data",
+                                 QString("%1 would be written from more than one file. Choose a file of its own for each.").arg(output));
+            return;
+        }
+        outputs.append(output);
+        if(QFileInfo::exists(output)) {
+            existing.append(QDir::toNativeSeparators(output));
         }
     }
     if(!existing.isEmpty()) {
@@ -468,14 +537,14 @@ void CoincidenceDialog::accept() {
         FileProgress progress(QString("Converting %1 (%2/%3)...").arg(name).arg(row + 1).arg(m_files->rowCount()), this);
         ConversionResult result;
         QString error;
-        if(!convertEvntFile(fileName, ascPath(fileName), m_settings, result, error, progress.callback())) {
+        if(!convertEvntFile(fileName, outputs.at(row), m_settings, result, error, progress.callback())) {
             if(progress.wasCanceled()) {
                 break;
             }
             errors.append(QString("%1: %2").arg(name, error));
             continue;
         }
-        m_converted.append({ascPath(fileName), static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn))->currentText().trimmed()});
+        m_converted.append({outputs.at(row), static_cast<QComboBox *>(m_files->cellWidget(row, SampleColumn))->currentText().trimmed()});
         QString line = QString("%1: %2 coincidences").arg(name, count(result.statistics.events));
         if(result.outOfOrder > 0) {
             line += QString(", %1 signals out of order dropped").arg(count(result.outOfOrder));

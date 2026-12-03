@@ -39,6 +39,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 
 ### Changed
 
+- Import Event Data can write the converted files next to the coincidence files or in the project directory, and
+  the name of each written file can be edited in the list.
+- The ToF and E ADCs can be set in the Import Event Data dialog, as the other coincidence parameters. They were set
+  only in the detector settings.
 - Files attached to the project as a whole are listed last in the project tree, after the reports, instead of under
   the project information. They are added with **Add Files to Project...** in the context menu of the tree or the
   Sample menu. Attached files can be dragged between samples and the project: dropped on a sample or an item under it

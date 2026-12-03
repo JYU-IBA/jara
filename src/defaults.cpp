@@ -262,12 +262,14 @@ CoincidencePreferences Defaults::coincidencePreferences() {
     preferences.plotMargin = std::max(0, json["plotMargin"].toInt(preferences.plotMargin));
     preferences.previewSignals = std::max(1000, json["previewSignals"].toInt(preferences.previewSignals));
     preferences.logScale = json["logScale"].toBool(preferences.logScale);
+    preferences.writeToProjectDirectory = json["writeToProjectDirectory"].toBool(preferences.writeToProjectDirectory);
     return preferences;
 }
 
 void Defaults::setCoincidencePreferences(const CoincidencePreferences &preferences) {
     store(CoincidenceKey, QJsonObject{{"plotMargin", preferences.plotMargin}, {"previewSignals", preferences.previewSignals},
-                                      {"logScale", preferences.logScale}});
+                                      {"logScale", preferences.logScale},
+                                      {"writeToProjectDirectory", preferences.writeToProjectDirectory}});
 }
 
 JibalConfigPreference Defaults::jibalConfigPreference() {

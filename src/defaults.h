@@ -54,6 +54,7 @@ struct CoincidencePreferences {
     int plotMargin = 100; // Ticks. The plot of the time differences shows this much more on both sides of the window.
     int previewSignals = 5000000; // Read from the beginning of a file for the plot and the statistics
     bool logScale = true; // Of the distribution of the time differences, also changed from its context menu
+    bool writeToProjectDirectory = false; // Otherwise next to the coincidence files, remembered from the dialog
 };
 
 // The JIBAL configuration file, read once at startup, so a change takes effect when JaRA is restarted

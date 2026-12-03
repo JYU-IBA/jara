@@ -301,11 +301,6 @@ void CoincidenceSettingsEditor::showWindow() {
     }
 }
 
-void CoincidenceSettingsEditor::setAdcsVisible(bool visible) {
-    m_layout->setRowVisible(m_tofAdcSpin, visible);
-    m_layout->setRowVisible(m_energyAdcSpin, visible);
-}
-
 DetectorSettingsEditor::DetectorSettingsEditor(QWidget *parent) : QWidget(parent) {
     m_nameEdit = new QLineEdit;
     m_scatteringAngleSpin = createSpinBox(MinScatteringAngle, MaxScatteringAngle, Units::Degree, 2, "°");

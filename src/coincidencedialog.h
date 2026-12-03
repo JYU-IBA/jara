@@ -34,7 +34,8 @@ class SpectrumPlotWidget;
 class QTableWidget;
 class QTimer;
 
-// Converts coincidence files (*.evnt) into ToF-E event files (*.asc) next to them, see coincidence.h. The coincidence
+// Converts coincidence files (*.evnt) into ToF-E event files (*.asc) next to them or in the project directory, see
+// coincidence.h. The coincidence
 // parameters start from the detector settings and are stored there when the files are converted. The time
 // differences of the beginning of the selected file are plotted against ToF and as a distribution so that the window
 // can be chosen, also by dragging its edges in the plots. Each file is assigned to an existing sample or a new one, which the caller adds the converted files to as measurements.
@@ -56,6 +57,11 @@ public:
 
 private:
     QString evntPath(int row) const;
+    // The written file: the name in the Writes column, with .asc added when it has no suffix, in the chosen directory
+    // unless it is an absolute path
+    QString outputPath(int row) const;
+    QString projectFileDirectory() const; // Empty when the project has not been saved
+    void updateOutputPaths(); // Tooltips of the Writes column
     void chooseFiles();
     void removeSelectedFiles();
     void updateDetector();
@@ -71,6 +77,7 @@ private:
     CoincidenceSettings m_settings; // Edited, copied to the detector when converting
     int m_previewSignals;
     QTableWidget *m_files;
+    QComboBox *m_destinationCombo; // Next to the coincidence files (false) or in the project directory (true)
     QComboBox *m_detectorCombo;
     QLabel *m_detectorNote;
     CoincidenceSettingsEditor *m_settingsEditor;
