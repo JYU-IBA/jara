@@ -94,6 +94,42 @@ MainWindow::MainWindow(QWidget *parent) : QMainWindow(parent) {
     updateWindowState();
 }
 
+QList<MainWindow *> MainWindow::mainWindows() {
+    QList<MainWindow *> windows;
+    for(QWidget *widget : QApplication::topLevelWidgets()) {
+        if(auto *window = qobject_cast<MainWindow *>(widget)) {
+            windows.append(window);
+        }
+    }
+    return windows;
+}
+
+MainWindow *MainWindow::createWindow() {
+    auto *window = new MainWindow;
+    window->setAttribute(Qt::WA_DeleteOnClose);
+    return window;
+}
+
+void MainWindow::newWindow() {
+    MainWindow *window = createWindow();
+    window->move(pos() + QPoint(40, 40));
+    window->show();
+}
+
+MainWindow *MainWindow::activateWindowWith(const QString &fileName) {
+    const QString path = QFileInfo(fileName).absoluteFilePath();
+    for(MainWindow *window : mainWindows()) {
+        if(window != this && window->m_project && !window->m_project->fileName().isEmpty()
+           && QFileInfo(window->m_project->fileName()).absoluteFilePath() == path) {
+            window->show();
+            window->raise();
+            window->activateWindow();
+            return window;
+        }
+    }
+    return nullptr;
+}
+
 QWidget *MainWindow::createStartPage() {
     auto *title = new QLabel("JaRA");
     QFont titleFont = title->font();
@@ -284,6 +320,11 @@ void MainWindow::createActions() {
     m_newAction->setShortcut(QKeySequence::New);
     connect(m_newAction, &QAction::triggered, this, &MainWindow::newProject);
 
+    m_newWindowAction = new QAction("New &Window", this);
+    m_newWindowAction->setShortcut(QKeySequence(Qt::CTRL | Qt::SHIFT | Qt::Key_N));
+    m_newWindowAction->setToolTip("Another window, for another project");
+    connect(m_newWindowAction, &QAction::triggered, this, &MainWindow::newWindow);
+
     m_openAction = new QAction("&Open Project...", this);
     m_openAction->setShortcut(QKeySequence::Open);
     connect(m_openAction, &QAction::triggered, this, &MainWindow::openProject);
@@ -323,6 +364,9 @@ void MainWindow::createActions() {
     connect(m_closeTabAction, &QAction::triggered, this, [this]() {
         QWidget *window = QApplication::activeWindow();
         auto *tabWindow = qobject_cast<TabWindow *>(window);
+        if(tabWindow && tabWindow->parentWidget() != this) {
+            tabWindow = nullptr; // Of another main window
+        }
         DetachableTabWidget *tabs = tabWindow ? tabWindow->tabs() : window == this ? m_tabs : nullptr;
         if(tabs && tabs->currentIndex() >= 0) {
             closeTab(tabs, tabs->currentIndex());
@@ -336,11 +380,13 @@ void MainWindow::createActions() {
         PreferencesDialog dialog(this);
         if(dialog.exec() == QDialog::Accepted) {
             const HistogramPreferences preferences = Defaults::histogramPreferences();
-            for(HistogramWidget *histogram : findChildren<HistogramWidget *>()) { // Also in the tab windows
-                histogram->applyPreferences(preferences);
-            }
-            for(DepthProfileView *view : findChildren<DepthProfileView *>()) {
-                view->applyPreferences();
+            for(MainWindow *window : mainWindows()) {
+                for(HistogramWidget *histogram : window->findChildren<HistogramWidget *>()) { // Also in the tab windows
+                    histogram->applyPreferences(preferences);
+                }
+                for(DepthProfileView *view : window->findChildren<DepthProfileView *>()) {
+                    view->applyPreferences();
+                }
             }
         }
     });
@@ -350,7 +396,14 @@ void MainWindow::createActions() {
 
     m_quitAction = new QAction("&Quit", this);
     m_quitAction->setShortcut(QKeySequence::Quit);
-    connect(m_quitAction, &QAction::triggered, this, &QWidget::close);
+    // Every window is closed, each asks to save its project, and canceling one stops quitting
+    connect(m_quitAction, &QAction::triggered, this, []() {
+        for(MainWindow *window : mainWindows()) {
+            if(!window->close()) {
+                return;
+            }
+        }
+    });
 
     m_addSampleAction = new QAction("&Add Sample", this);
     connect(m_addSampleAction, &QAction::triggered, m_projectPanel, &ProjectPanel::addSample);
@@ -390,6 +443,7 @@ void MainWindow::createActions() {
 void MainWindow::createMenus(QMenuBar *menuBar) {
     QMenu *fileMenu = menuBar->addMenu("&File");
     fileMenu->addAction(m_newAction);
+    fileMenu->addAction(m_newWindowAction);
     fileMenu->addAction(m_openAction);
     QMenu *recentFilesMenu = fileMenu->addMenu("Open &Recent");
     m_recentFilesMenus.append(recentFilesMenu);
@@ -436,6 +490,9 @@ void MainWindow::createMenus(QMenuBar *menuBar) {
 void MainWindow::closeEvent(QCloseEvent *event) {
     if(maybeSave()) {
         // Otherwise the tab windows would keep the application running
+        // The window is deleted while JaRA keeps running with other windows, its views are closed before the project
+        // they refer to is destroyed, as when the project is closed
+        setProject(nullptr);
         for(TabWindow *window : findChildren<TabWindow *>(Qt::FindDirectChildrenOnly)) {
             window->close();
         }
@@ -504,9 +561,6 @@ void MainWindow::updateWindowState() {
 }
 
 void MainWindow::newProject() {
-    if(!maybeSave()) {
-        return;
-    }
     // The project is saved right away, so that it has a project directory from the start
     QString fileName = QFileDialog::getSaveFileName(this, "New Project", inProjectDirectory("project.json"),
                                                     ProjectFileFilter);
@@ -516,6 +570,16 @@ void MainWindow::newProject() {
     if(QFileInfo(fileName).suffix().isEmpty()) {
         fileName += ".json";
     }
+    if(MainWindow *other = activateWindowWith(fileName)) {
+        QMessageBox::warning(other, "JaRA", QString("%1 is open in this window. Close it here before making a new "
+                                                    "project in its place.").arg(fileName));
+        return;
+    }
+    inChosenWindow(fileName, "New Project", QString("Make the new project %1 in this window or in a new window?"),
+                   [fileName](MainWindow *window) { return window->createProject(fileName); });
+}
+
+bool MainWindow::createProject(const QString &fileName) {
     auto project = std::make_unique<Project>();
     project->addSettings(Defaults::experimentalSettings());
     project->addDetector(Defaults::detectorSettings());
@@ -523,35 +587,77 @@ void MainWindow::newProject() {
     QString errorMessage;
     if(!project->save(fileName, errorMessage)) {
         QMessageBox::critical(this, "JaRA", QString("Could not save project:\n%1").arg(errorMessage));
-        return;
+        return false;
     }
     setProject(std::move(project));
     setProjectDirectory(QFileInfo(fileName).absolutePath());
     addRecentFile(fileName);
     statusBar()->showMessage(QString("Saved %1").arg(fileName), 5000);
+    return true;
 }
 
 void MainWindow::openProject() {
-    if(!maybeSave()) {
-        return;
-    }
     const QString fileName = QFileDialog::getOpenFileName(this, "Open Project", projectDirectory(), OpenFileFilter);
-    if(fileName.isEmpty()) {
-        return;
+    if(!fileName.isEmpty()) {
+        openChosenFile(fileName);
     }
-    openProjectFile(fileName);
 }
 
-void MainWindow::openProjectFile(const QString &fileName) {
+void MainWindow::openChosenFile(const QString &fileName) {
+    if(activateWindowWith(fileName)) {
+        return; // Already open in another window, which is shown instead
+    }
+    inChosenWindow(fileName, "Open Project", QString("Open %1 in this window or in a new window?"),
+                   [fileName](MainWindow *window) { return window->openProjectFile(fileName); });
+}
+
+void MainWindow::inChosenWindow(const QString &fileName, const QString &title, const QString &question,
+                                const std::function<bool(MainWindow *)> &action) {
+    // The file of this window's own project stays in this window, so that no file is open in two windows. Opened
+    // again, the project is reopened, its changes discarded if the user wants.
+    const bool ownFile = m_project && !m_project->fileName().isEmpty()
+                         && QFileInfo(m_project->fileName()).absoluteFilePath() == QFileInfo(fileName).absoluteFilePath();
+    if(m_project && !ownFile) {
+        QMessageBox box(QMessageBox::Question, title, question.arg(QFileInfo(fileName).fileName()), QMessageBox::Cancel, this);
+        box.setInformativeText(QString("In this window, %1 is closed%2.")
+                                       .arg(m_project->displayName(),
+                                            m_project->isModified() ? ", after asking whether to save its changes" : ""));
+        QPushButton *newWindowButton = box.addButton("New Window", QMessageBox::AcceptRole);
+        QPushButton *thisWindowButton = box.addButton("This Window", QMessageBox::DestructiveRole);
+        box.setDefaultButton(newWindowButton);
+        box.exec();
+        if(box.clickedButton() == newWindowButton) {
+            // Shown when the project could be opened or made
+            MainWindow *window = createWindow();
+            window->move(pos() + QPoint(40, 40));
+            if(action(window)) {
+                window->show();
+            } else {
+                window->deleteLater(); // Never shown
+            }
+            return;
+        }
+        if(box.clickedButton() != thisWindowButton) {
+            return;
+        }
+    }
+    if(maybeSave()) {
+        action(this);
+    }
+}
+
+bool MainWindow::openProjectFile(const QString &fileName) {
+    if(activateWindowWith(fileName)) {
+        return false; // Already open in another window, which is shown instead
+    }
     QString errorMessage;
     if(isPotkuRequest(fileName)) {
-        openPotkuRequest(fileName);
-        return;
+        return openPotkuRequest(fileName);
     }
     auto project = Project::load(fileName, errorMessage);
     if(!project) {
         QMessageBox::critical(this, "JaRA", QString("Could not open project %1:\n%2").arg(fileName, errorMessage));
-        return;
+        return false;
     }
     QApplication::setOverrideCursor(Qt::WaitCursor);
     const QList<Project::FileProblem> problems = project->verifyFiles();
@@ -563,9 +669,10 @@ void MainWindow::openProjectFile(const QString &fileName) {
     if(!problems.isEmpty()) {
         showFileProblems(problems);
     }
+    return true;
 }
 
-void MainWindow::openPotkuRequest(const QString &fileName) {
+bool MainWindow::openPotkuRequest(const QString &fileName) {
     QStringList warnings;
     QString errorMessage;
     QApplication::setOverrideCursor(Qt::WaitCursor);
@@ -573,12 +680,13 @@ void MainWindow::openPotkuRequest(const QString &fileName) {
     QApplication::restoreOverrideCursor();
     if(!project) {
         QMessageBox::critical(this, "JaRA", QString("Could not open the Potku project %1:\n%2").arg(fileName, errorMessage));
-        return;
+        return false;
     }
     // A new project, saved where the user chooses. Its measurements stay in the Potku project.
     setProject(std::move(project));
     statusBar()->showMessage(QString("Opened Potku project %1, not saved yet").arg(fileName), 5000);
     showPotkuImportWarnings(this, fileName, warnings);
+    return true;
 }
 
 void MainWindow::showFileProblems(const QList<Project::FileProblem> &problems) {
@@ -642,6 +750,11 @@ bool MainWindow::saveProjectAs() {
     }
     if(QFileInfo(fileName).suffix().isEmpty()) {
         fileName += ".json";
+    }
+    if(MainWindow *other = activateWindowWith(fileName)) {
+        QMessageBox::warning(other, "JaRA", QString("%1 is open in this window. Close it here before saving another "
+                                                    "project over it.").arg(fileName));
+        return false;
     }
     QString errorMessage;
     if(!m_project->save(fileName, errorMessage)) {
@@ -1154,19 +1267,25 @@ void MainWindow::addRecentFile(const QString &fileName) {
         files.removeLast();
     }
     setRecentFiles(files);
-    updateRecentFilesMenu();
+    updateAllRecentFilesMenus();
 }
 
 void MainWindow::removeRecentFile(const QString &fileName) {
     QStringList files = recentFiles();
     files.removeAll(fileName);
     setRecentFiles(files);
-    updateRecentFilesMenu();
+    updateAllRecentFilesMenus();
 }
 
 void MainWindow::clearRecentFiles() {
     setRecentFiles({});
-    updateRecentFilesMenu();
+    updateAllRecentFilesMenus();
+}
+
+void MainWindow::updateAllRecentFilesMenus() {
+    for(MainWindow *window : mainWindows()) {
+        window->updateRecentFilesMenu();
+    }
 }
 
 void MainWindow::updateRecentFilesMenu() {
@@ -1204,15 +1323,12 @@ void MainWindow::updateRecentFilesMenu() {
 }
 
 void MainWindow::openRecentFile(const QString &fileName) {
-    if(!maybeSave()) {
-        return;
-    }
     if(!QFileInfo::exists(fileName)) {
         QMessageBox::warning(this, "JaRA", QString("%1 no longer exists. It was removed from the recent projects.").arg(fileName));
         removeRecentFile(fileName);
         return;
     }
-    openProjectFile(fileName);
+    openChosenFile(fileName);
 }
 
 void MainWindow::about() {

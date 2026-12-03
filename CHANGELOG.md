@@ -24,6 +24,10 @@ The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
   sample. Their analyses come along, and the settings they use unless the same settings are already in the project.
 - Samples and measurements can be dragged to another JaRA, where they are copied as when pasted: a measurement goes to
   the sample it is dropped on, or to a new sample.
+- File → New Window opens another window with a project of its own, so that two projects can be open in one JaRA and
+  samples and measurements dragged or copied between them. A project already open in another window is shown there,
+  and is not saved over from another window. Making or opening a project when the window has one asks whether to do it in
+  this window, after asking to save the changes, or in a new window. Quit closes all windows.
 
 ### Changed
 

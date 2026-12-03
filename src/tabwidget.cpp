@@ -35,9 +35,20 @@ struct TabDrag {
 };
 TabDrag currentDrag;
 
-bool acceptsDrag(const QMimeData *mimeData) {
-    return currentDrag.page && mimeData->hasFormat(TabMimeType)
-           && mimeData->data(TabMimeType) == QByteArray::number(QCoreApplication::applicationPid());
+// The main window a tab widget belongs to, also when it is in one of the main window's tab windows
+const QWidget *mainWindowOf(const QWidget *widget) {
+    const QWidget *window = widget->window();
+    if(qobject_cast<const TabWindow *>(window) && window->parentWidget()) {
+        return window->parentWidget()->window();
+    }
+    return window;
+}
+
+// Tabs move only among the windows of one main window, which has their project
+bool acceptsDrag(const QMimeData *mimeData, const QWidget *target) {
+    return currentDrag.page && currentDrag.source && mimeData->hasFormat(TabMimeType)
+           && mimeData->data(TabMimeType) == QByteArray::number(QCoreApplication::applicationPid())
+           && mainWindowOf(currentDrag.source) == mainWindowOf(target);
 }
 
 #ifdef Q_OS_MACOS
@@ -232,19 +243,19 @@ int DetachableTabWidget::dropIndex(const QPoint &pos) const {
 }
 
 void DetachableTabWidget::dragEnterEvent(QDragEnterEvent *event) {
-    if(acceptsDrag(event->mimeData())) {
+    if(acceptsDrag(event->mimeData(), this)) {
         event->acceptProposedAction();
     }
 }
 
 void DetachableTabWidget::dragMoveEvent(QDragMoveEvent *event) {
-    if(acceptsDrag(event->mimeData())) {
+    if(acceptsDrag(event->mimeData(), this)) {
         event->acceptProposedAction();
     }
 }
 
 void DetachableTabWidget::dropEvent(QDropEvent *event) {
-    if(!acceptsDrag(event->mimeData()) || !currentDrag.source) {
+    if(!acceptsDrag(event->mimeData(), this)) {
         return;
     }
     DetachableTabWidget *source = currentDrag.source;

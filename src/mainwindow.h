@@ -15,6 +15,7 @@
 #ifndef JARA_MAINWINDOW_H
 #define JARA_MAINWINDOW_H
 
+#include <functional>
 #include <memory>
 
 #include <QMainWindow>
@@ -40,7 +41,12 @@ class MainWindow : public QMainWindow {
 
 public:
     explicit MainWindow(QWidget *parent = nullptr);
-    void openProjectFile(const QString &fileName); // Also a Potku request, see potkuimport.h
+    // Each has its own project. They are deleted when closed.
+    static QList<MainWindow *> mainWindows();
+    static MainWindow *createWindow();
+    // Also a Potku request, see potkuimport.h. Replaces the project of this window, without asking to save it. False
+    // when it could not be opened or is open in another window, which is shown.
+    bool openProjectFile(const QString &fileName);
 
 protected:
     void closeEvent(QCloseEvent *event) override;
@@ -78,7 +84,18 @@ private slots:
     void clearRecentFiles();
 
 private:
-    void openPotkuRequest(const QString &fileName); // As a new, unsaved project
+    // The other main window with the project file open, activated, nullptr when there is none
+    MainWindow *activateWindowWith(const QString &fileName);
+    void newWindow(); // Empty, next to this one
+    bool openPotkuRequest(const QString &fileName); // As a new, unsaved project
+    // A project chosen to be opened: when this window has another project, the user chooses between this window,
+    // where the project is replaced after asking to save its changes, and a new window
+    void openChosenFile(const QString &fileName);
+    bool createProject(const QString &fileName); // A new project with the default settings, saved as the file
+    // Runs action in this window or a new one, as the user chooses when this window has another project than the
+    // file. In this window, after asking to save its changes. A new window is shown when the action succeeds.
+    void inChosenWindow(const QString &fileName, const QString &title, const QString &question,
+                        const std::function<bool(MainWindow *)> &action);
     // Asks for a .tar.gz or .zip file, suggested next to the project file with the suffix after its name, or with
     // potkuDirectory also a Potku project directory, NAME.potku. Empty when cancelled.
     QString archiveFileName(const QString &title, const QString &nameSuffix, bool potkuDirectory = false);
@@ -110,6 +127,7 @@ private:
     void updateWindowState();
     template<typename View, typename Predicate> View *findView(Predicate predicate) const;
     void addRecentFile(const QString &fileName);
+    static void updateAllRecentFilesMenus(); // In every main window, after the list changed
     void removeRecentFile(const QString &fileName);
     void updateRecentFilesMenu();
 
@@ -118,6 +136,7 @@ private:
     ProjectPanel *m_projectPanel;
     DetachableTabWidget *m_tabs; // In the main window, more can be in tab windows
     QAction *m_newAction;
+    QAction *m_newWindowAction;
     QAction *m_openAction;
     QList<QMenu *> m_recentFilesMenus; // One in each window
     QTreeWidget *m_recentList; // On the start page

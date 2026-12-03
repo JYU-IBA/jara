@@ -125,11 +125,11 @@ int main(int argc, char *argv[]) {
     if(!initialized) {
         QMessageBox::warning(nullptr, "JaRA", QString("Element data could not be loaded from JIBAL:\n%1").arg(errorMessage));
     }
-    MainWindow w;
+    MainWindow *window = MainWindow::createWindow(); // The application quits when the last window has closed
     if(argc > 1) {
-        w.openProjectFile(QString::fromLocal8Bit(argv[1]));
+        window->openProjectFile(QString::fromLocal8Bit(argv[1]));
     }
-    w.show();
+    window->show();
     const int result = QApplication::exec();
     Elements::cleanup();
     return result;

@@ -22,6 +22,11 @@ dropped on a sample or an item under it, a file moves to that sample, dropped an
 the project.
 
 - **File → New / Open / Save**. Recent projects are under File → Open Recent.
+- **File → New Window** opens another window for another project, e.g. to copy samples and measurements between
+  projects by dragging them or with Copy and Paste. Each window has its own project and tabs; a project that is
+  already open in a window is shown there instead of being opened twice. When a window has a project, **New
+  Project**, **Open Project** and **Open Recent** ask whether to make or open the other project in this window or in a new window.
+  In this window, the project is replaced after asking whether to save its unsaved changes. Quit closes all windows.
 - **File → Export Archive** writes the project and copies of its data files into a `.tar.gz` or `.zip`, so that it
   can be opened elsewhere.
 - **File → Export as Potku Project** writes the project as a Potku project with copies of its measurements and their
@@ -50,7 +55,7 @@ the project.
   measurement keeps its selections, energy spectra, depth profiles and split analyses, and refers to the same data
   file. The settings it uses come along: settings that are already in the project, the same by name and values, are
   used as they are, others are added.
-- Samples and measurements can also be dragged to another JaRA with another project open. They are copied as when
+- Samples and measurements can also be dragged to another window or another JaRA with another project open. They are copied as when
   pasted: a sample becomes a new sample, a measurement is added to the sample it is dropped on, or to a new sample when
   dropped elsewhere. Within a project, a dragged measurement moves to the sample it is dropped on.
 
